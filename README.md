@@ -56,7 +56,7 @@ Each GIF is a time-lapse of a full run. All ten real tasks, plus a run in dim li
 - **VLM as agentic world model.** A VLM coding agent synthesizes **5,000** executable SAPIEN environments over **3,115** scanned objects and **105** articulated fixtures, for Franka and PiPER + Pika arms. Each task ships with an automatically verified `check()`.
 - **VLM as robot policy.** `RoMA-27B`, post-trained from **Qwen3.8-27B**, locates objects with native 2D grounding and calibrated math over numerical camera and robot inputs, and plans primitive actions in a closed loop with no external perception tools.
 - **Zero-shot transfer across unseen worlds.** All training environments are synthesized in SAPIEN and contain no LIBERO or RoboLab tasks or scenes. `RoMA-27B` transfers zero-shot to unseen simulators (MuJoCo, Isaac Sim), an unseen gripper (Robotiq) and real hardware (AgileX PiPER + Pika).
-- **General capabilities preserved.** With the vision encoder frozen, `RoMA-27B` keeps its multimodal and mathematical reasoning on seven general benchmarks.
+- **General capabilities preserved.** `RoMA-27B` keeps its multimodal and mathematical reasoning on seven general benchmarks.
 
 ## Method & Environment Scaling
 
