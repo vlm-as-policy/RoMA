@@ -15,10 +15,13 @@ Everyday world knowledge, coding, 2D grounding, and mathematics already give vis
 ## Citation
 
 ```bibtex
-@article{hu2026roma,
-  title   = {RoMA: VLM as Universal Robot Policy via Environment Scaling},
-  author  = {Hu, Siyuan and Diao, Haiwen and Hu, Kairui and Fan, Weichen and Liu, Ziwei},
-  journal = {arXiv preprint arXiv:2611.41797},
-  year    = {2026}
+@misc{hu2026romavlmuniversalrobot,
+      title={RoMA: VLM as Universal Robot Policy via Environment Scaling},
+      author={Siyuan Hu and Haiwen Diao and Kairui Hu and Weichen Fan and Ziwei Liu},
+      year={2026},
+      eprint={2611.41797},
+      archivePrefix={arXiv},
+      primaryClass={cs.RO},
+      url={https://arxiv.org/abs/2611.41797},
 }
 ```
