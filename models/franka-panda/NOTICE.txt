@@ -1,0 +1,7 @@
+Franka Emika Panda visual meshes and kinematics
+Source: https://raw.githubusercontent.com/google-deepmind/mujoco_menagerie/98a70c569c4c1b6da467a20012f766ee1f8dc521/franka_emika_panda/
+Pinned MuJoCo Menagerie commit: 98a70c569c4c1b6da467a20012f766ee1f8dc521
+Derived from Franka Emika franka_ros/franka_description.
+License: Apache-2.0 (see LICENSE).
+Changes: OBJ visual parts merged by link/material, indexed and converted to an articulated glTF binary. Crease-aware vertex normals rebuilt. Source body/joint transforms retained; simulation collision geometry omitted.
+Rebuild: scripts/build-franka-model.mjs using the pinned upstream model and OBJ assets.
