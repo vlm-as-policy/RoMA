@@ -27,9 +27,12 @@ class ProtocolTests(unittest.TestCase):
             ["move 6.5 -10 2.25", "move z -8.5", "rotate yaw 15", "point down30"],
         )
 
-        more = ["gripper close", "gripper open", "home", "wait"]
+        more = ["gripper close", "gripper open", "gripper 0.5", "home"]
         self.assertEqual([c.to_canonical() for c in parse_commands(more)], more)
+        self.assertEqual(parse_command("wait").to_canonical(), "wait")
         self.assertEqual(parse_command("done").to_canonical(), "done")
+        for preset in ("down", "down15", "down30", "down45", "down60", "down75", "forward"):
+            self.assertEqual(parse_command(f"point {preset}").to_canonical(), f"point {preset}")
 
     def test_command_validation_rejects_invalid_inputs(self):
         with self.assertRaises(ValueError):
@@ -38,6 +41,12 @@ class ProtocolTests(unittest.TestCase):
             parse_command("move nan 0 0")
         with self.assertRaises(ValueError):
             parse_command("point down90")
+        with self.assertRaises(ValueError):
+            parse_command("gripper 1.5")
+        with self.assertRaises(ValueError):
+            parse_command("gripper -0.1")
+        with self.assertRaises(ValueError):
+            parse_command("gripper half")
         with self.assertRaises(ValueError):
             parse_command("done", allow_done=False)
         with self.assertRaises(ValueError):
@@ -106,9 +115,18 @@ class ProtocolTests(unittest.TestCase):
             position_cm=(32.0, 0.0, 32.0),
             rotation_wc=((0.0, -1.0, 0.0), (-1.0, 0.0, 0.0), (0.0, 0.0, -1.0)),
         )
-        sys_prompt = build_system_prompt(front)
-        self.assertIn("FRONT CAMERA CALIBRATION (fixed pose):", sys_prompt)
+        sys_prompt = build_system_prompt(front, table_z_cm=1.5, robot_description="6-DoF tabletop arm")
+        self.assertIn("ROBOT: 6-DoF tabletop arm", sys_prompt)
+        self.assertIn("COORDINATE FRAME:", sys_prompt)
+        self.assertIn("The table top is at z = 1.5.", sys_prompt)
+        self.assertIn("FAILURES:", sys_prompt)
+        self.assertIn("CAMERAS:", sys_prompt)
+        self.assertIn("FRONT CAMERA CALIBRATION: The camera is calibrated.", sys_prompt)
         self.assertIn("focal length 420.0 px", sys_prompt)
+        self.assertIn("GRIPPER:", sys_prompt)
+        self.assertIn("point down|down15|down30|down45|down60|down75|forward", sys_prompt)
+        self.assertIn("RESPONSE FORMAT: every turn, first think inside <think> and </think>", sys_prompt)
+        self.assertIn("No JSON. Each section header starts its own line.", sys_prompt)
 
         obs = format_observation_text(
             task="Stack cube.",

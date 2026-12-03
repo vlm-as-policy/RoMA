@@ -1,14 +1,21 @@
+import io
 import json
+import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from unittest.mock import patch
 
 from examples.simulators.tabletop_sim import TabletopSimManager, make_handler
+from roma.deploy import client as deploy_client
 from roma.deploy.client import normalize_model_reply, predict
 from roma.deploy.runner import evaluate_tasks, run_episode
 from roma.sim.http_client import SimulatorClient
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
 class SimulatorAndDeployTests(unittest.TestCase):
@@ -123,6 +130,38 @@ class SimulatorAndDeployTests(unittest.TestCase):
             self.assertEqual(summary["successes"], 0)
             self.assertTrue(out_file.is_file())
             self.assertEqual(self.manager.active_count(), 0)
+
+    def test_cli_with_sample_prompt_and_observation_files(self):
+        data_dir = REPO_ROOT / "examples" / "data"
+        self.scripted_replies = [("grounding", "NOTES:\nready\nCOMMANDS:\npoint down60\ngripper 0.5")]
+        argv = [
+            "roma-infer",
+            "--base-url",
+            self.url + "/v1",
+            "--model",
+            "h-siyuan/RoMA-27B",
+            "--system-file",
+            str(data_dir / "sample_system.txt"),
+            "--observation",
+            "@" + str(data_dir / "sample_observation.txt"),
+            "--image",
+            str(data_dir / "front_sample.jpg"),
+            "--image",
+            str(data_dir / "wrist_sample.jpg"),
+        ]
+        buf = io.StringIO()
+        with patch.object(sys, "argv", argv), redirect_stdout(buf):
+            deploy_client.main()
+        self.assertIn("point down60", buf.getvalue())
+        payload = self.captured_payloads[-1]
+        self.assertIn("FRONT CAMERA CALIBRATION: The camera is calibrated.", payload["messages"][0]["content"])
+        user_parts = payload["messages"][1]["content"]
+        self.assertTrue(user_parts[0]["text"].endswith("\n"))
+        self.assertFalse(user_parts[0]["text"].endswith("\n\n"))
+        self.assertEqual(user_parts[1]["type"], "image_url")
+        self.assertEqual(user_parts[2], {"type": "text", "text": "\n"})
+        self.assertEqual(user_parts[3]["type"], "image_url")
+        self.assertEqual(payload["chat_template_kwargs"], {"enable_thinking": True, "reasoning_effort": "medium"})
 
 
 if __name__ == "__main__":

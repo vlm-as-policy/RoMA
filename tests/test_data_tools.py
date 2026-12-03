@@ -19,6 +19,17 @@ class DataToolsTests(unittest.TestCase):
         self.assertEqual(report.vision_rows, 2)
         self.assertEqual(report.warnings, [])
 
+    def test_sample_prompt_and_observation_files_match_contract(self):
+        sys_text = (REPO_ROOT / "examples" / "data" / "sample_system.txt").read_text(encoding="utf-8")
+        obs_text = (REPO_ROOT / "examples" / "data" / "sample_observation.txt").read_text(encoding="utf-8")
+        self.assertIn("COORDINATE FRAME:", sys_text)
+        self.assertIn("The table top is at z = 1.5.", sys_text)
+        self.assertIn("FRONT CAMERA CALIBRATION: The camera is calibrated.", sys_text)
+        self.assertIn("RESPONSE FORMAT:", sys_text)
+        self.assertIn("TASK: put the tennis ball on top of the can.", obs_text)
+        self.assertIn("CURRENT STATE:", obs_text)
+        self.assertIn("WRIST CAMERA CALIBRATION (current pose):", obs_text)
+
     def test_sft_validator_detects_image_order_warning_and_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "bad.jsonl"

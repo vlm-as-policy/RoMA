@@ -1,0 +1,19 @@
+TASK: put the tennis ball on top of the can.
+
+TURN 3 of 60.
+
+RESULT OF YOUR LAST COMMANDS:
+- cmd 1: OK (move z -8)
+- cmd 2: OK (point down15)
+
+CURRENT STATE:
+gripper position (fingertip centre) = (40.3, 8.9, 12.8) cm, approach = (0.26, -0.00, -0.97), finger axis = (-0.00, 1.00, -0.00), opening = 9.0 cm
+
+WRIST CAMERA CALIBRATION (current pose): The camera is calibrated. Position: (42.7, 8.9, 25.9) cm. Axes as base-frame unit vectors: image right (+u) = (0.023, -1.000, -0.014), image down (+v) = (-0.973, -0.019, -0.231), viewing direction = (0.231, 0.019, -0.973). Intrinsics: focal length 346.7 px, principal point (192.0, 190.7); the image is 384x384 px, u to the right and v down from the top-left corner. The ray through pixel (u, v) has direction viewing + (u - 192.0)/346.7 * right + (v - 190.7)/346.7 * down.
+
+YOUR NOTES FROM PREVIOUS TURNS (you wrote these; rewrite them under NOTES):
+Ball centre from front about (40.3,8.9,4.75), uncertainty 1.5 cm. Hand reached (40.3,8.9,20.7), open. Ball partly clipped in wrist. Lowering to z12.7 and tilting down15 for a better alignment view; no grasp yet.
+
+HISTORY OF YOUR COMMANDS AND THEIR OUTCOMES:
+turn 1: move x +10 -> ok; point down30 -> ok; move +8 +8 +0 -> ok | after: tip@(40, 9, 21) opening 9.0 cm
+turn 2: move z -8 -> ok; point down15 -> ok | after: tip@(40, 9, 13) opening 9.0 cm

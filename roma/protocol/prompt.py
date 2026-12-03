@@ -12,42 +12,14 @@ import math
 from dataclasses import dataclass
 from typing import Any, Sequence
 
-DEFAULT_SYSTEM_PROMPT = """\
-You are a closed-loop robotic manipulation policy operating in the robot base frame
-(+x forward, +y left, +z up; displacements in cm, wrist rotations in degrees).
-
-Each turn gives the task instruction, calibrated front and wrist RGB camera images
-(384x384 px), robot proprioception (fingertip position, approach and finger axes,
-and gripper opening), previous execution feedback, and your previous NOTES.
-
-Ground target pixels (u, v) in the images and resolve 3D coordinates via calibrated
-camera rays p = C + lambda * R * K^-1 [u, v, 1]^T intersected with support planes
-or triangulated across views.
-
-Reply with three sections:
-<think>
-Your visual grounding, calibrated ray arithmetic, clearance checks, and action plan.
-</think>
-
-NOTES:
-Concise persistent state (target coordinates, verified outcomes, next subgoal).
-COMMANDS:
-One primitive command per line (1 to 4 commands executed sequentially):
-- move dx dy dz
-- move x|y|z d
-- rotate yaw|pitch|roll angle
-- point down|down15|down30|down45
-- gripper open|close
-- home
-- wait
-- done
-"""
-
 _PRESET_PITCH_DEG = {
     "down": 0.0,
     "down15": 15.0,
     "down30": 30.0,
     "down45": 45.0,
+    "down60": 60.0,
+    "down75": 75.0,
+    "forward": 90.0,
 }
 
 
@@ -73,13 +45,18 @@ def approach_axis_from_preset(preset: str) -> tuple[float, float, float]:
     return (math.sin(rad), 0.0, -math.cos(rad))
 
 
+def _nz(val: float) -> float:
+    """Normalize negative zero so formatted coordinates never print ``-0.0``."""
+    return 0.0 if abs(val) < 1e-12 else val
+
+
 def format_camera_block(cam: CameraCalibration) -> str:
     """Render one camera calibration block matching the RoMA-27B text contract."""
-    cx_w, cy_w, cz_w = cam.position_cm
+    cx_w, cy_w, cz_w = (_nz(v) for v in cam.position_cm)
     r0, r1, r2 = cam.rotation_wc
-    right = (r0[0], r1[0], r2[0])
-    down = (r0[1], r1[1], r2[1])
-    view = (r0[2], r1[2], r2[2])
+    right = (_nz(r0[0]), _nz(r1[0]), _nz(r2[0]))
+    down = (_nz(r0[1]), _nz(r1[1]), _nz(r2[1]))
+    view = (_nz(r0[2]), _nz(r1[2]), _nz(r2[2]))
     focal = f"{cam.fx:.1f}" if abs(cam.fx - cam.fy) < 1e-3 else f"({cam.fx:.1f}, {cam.fy:.1f})"
     return (
         f"The camera is calibrated. Position: ({cx_w:.1f}, {cy_w:.1f}, {cz_w:.1f}) cm. "
@@ -94,14 +71,97 @@ def format_camera_block(cam: CameraCalibration) -> str:
     )
 
 
-def build_system_prompt(front_camera: CameraCalibration | None = None) -> str:
+def build_system_prompt(
+    front_camera: CameraCalibration | None = None,
+    *,
+    table_z_cm: float | None = None,
+    robot_description: str | None = None,
+    max_commands: int = 4,
+) -> str:
     """Build the RoMA system prompt, optionally embedding fixed front-camera calibration."""
-    if front_camera is None:
-        return DEFAULT_SYSTEM_PROMPT
-    return (
-        f"{DEFAULT_SYSTEM_PROMPT.rstrip()}\n\n"
-        f"FRONT CAMERA CALIBRATION (fixed pose): {format_camera_block(front_camera)}\n"
+    if max_commands < 1:
+        raise ValueError("max_commands must be >= 1")
+
+    sections = [
+        "You are a closed-loop robotic manipulation policy. You receive calibrated camera images "
+        "and the robot state, and you reply with discrete commands that are executed in order. "
+        "Then you get new images."
+    ]
+
+    if robot_description and robot_description.strip():
+        sections.append(f"ROBOT: {robot_description.strip()}")
+
+    coord_frame = (
+        "COORDINATE FRAME: the robot's base frame, units are centimetres. "
+        "The origin is the base of the arm; +x = forward, away from the robot; "
+        "+y = to the robot's LEFT; +z = up. Words like left, right, in front of and behind "
+        "in the task are meant from the ROBOT's point of view: left = +y, right = -y, "
+        "in front of / farther = +x, behind / nearer = -x."
     )
+    if table_z_cm is not None:
+        coord_frame += (
+            f" The table top is at z = {table_z_cm:.1f}. "
+            f"Objects on the table have their base at z ~ {table_z_cm:.1f}."
+        )
+    sections.append(coord_frame)
+
+    sections.append(
+        "FAILURES: when a command FAILS, the remaining commands of that turn are NOT executed; "
+        "their result lines say SKIPPED. Check the cause, then send the corrected commands next turn."
+    )
+
+    front_desc = (
+        "a fixed camera in front of the robot looking back at it. Its calibration is below."
+        if front_camera is not None
+        else "a fixed camera in front of the robot looking back at it. Its calibration is provided when available."
+    )
+    cameras_block = (
+        "CAMERAS:\n"
+        f"- front: {front_desc}\n"
+        "- wrist: a camera on the hand looking along the fingers. It moves with the hand; "
+        "its calibration for the current pose is given every turn.\n"
+        "Pixel coordinates: u = column from the left edge, v = row from the top edge. "
+        "Relate what you see to 3D positions through the camera calibrations and the reported gripper position."
+    )
+    if front_camera is not None:
+        cameras_block += f"\nFRONT CAMERA CALIBRATION: {format_camera_block(front_camera)}"
+    sections.append(cameras_block)
+
+    sections.append(
+        "GRIPPER: 'gripper position' is the FINGERTIP CENTRE; every move/rotate acts on that point. "
+        "'approach' is the unit vector the fingers point along, 'finger axis' is the direction the fingers "
+        "close along. 'opening' is the distance between the fingers in cm (0 = closed)."
+    )
+
+    sections.append(
+        "Command grammar (one command per line):\n"
+        "  move <dx> <dy> <dz>           move the fingertip centre in a straight line by that offset (cm, base frame), keeping the orientation.\n"
+        "  move <x|y|z> <cm>             translate the fingertip centre along one axis (cm, base frame).\n"
+        "  rotate <roll|pitch|yaw> <deg> rotate the gripper about a base axis (roll = x, pitch = y, yaw = z) through the fingertip centre (deg).\n"
+        "  point down|down15|down30|down45|down60|down75|forward\n"
+        "                                snap to a preset orientation: fingers straight down, tilted 15..75 deg forward (+x), or pointing +x.\n"
+        "  gripper open|close            open or close the fingers (also accepts a number 0..1, 1 = open).\n"
+        "  home                          move the arm joints back to the neutral start pose.\n"
+        "  wait                          let physics settle for a moment.\n"
+        "  done                          declare the task complete (or impossible) and stop."
+    )
+
+    sections.append(
+        "RESPONSE FORMAT: every turn, first think inside <think> and </think>, then write two sections:\n"
+        "<think>\n"
+        "<your visual grounding, calibrated ray arithmetic, clearance checks, and action plan>\n"
+        "</think>\n"
+        "NOTES:\n"
+        "<concise persistent state carried to the next turn>\n"
+        "COMMANDS:\n"
+        f"<one command per line, 1 to {max_commands}, executed in order>\n"
+        "No JSON. Each section header starts its own line."
+    )
+
+    return "\n\n".join(sections) + "\n"
+
+
+DEFAULT_SYSTEM_PROMPT = build_system_prompt()
 
 
 def format_observation_text(
@@ -120,9 +180,9 @@ def format_observation_text(
     notes: str = "",
 ) -> str:
     """Format a structured single-turn RoMA observation matching RoMA-27B's contract."""
-    x, y, z = fingertip_cm
-    ax, ay, az = approach_axis if approach_axis is not None else approach_axis_from_preset(approach_preset)
-    fx, fy, fz = finger_axis
+    x, y, z = (_nz(v) for v in fingertip_cm)
+    ax, ay, az = (_nz(v) for v in (approach_axis if approach_axis is not None else approach_axis_from_preset(approach_preset)))
+    fx, fy, fz = (_nz(v) for v in finger_axis)
 
     blocks = [
         f"TASK: {task}",

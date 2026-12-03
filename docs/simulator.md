@@ -57,8 +57,8 @@ Commands execute sequentially (1 to 4 per turn). If any command fails due to inv
 | `move dx dy dz` | Translate fingertip by `(dx, dy, dz)` in the base frame | 3 floats (cm) |
 | `move <axis> ±d` | Translate fingertip along a single axis (`x`, `y`, or `z`) | axis, float (cm) |
 | `rotate <axis> ±θ` | Rotate wrist around `yaw`, `pitch`, or `roll` | axis, float (deg) |
-| `point <preset>` | Set gripper pitch (`down`, `down15`, `down30`, `down45`) | preset name |
-| `gripper open\|close` | Open or close the parallel-jaw gripper | `open` or `close` |
+| `point <preset>` | Set gripper pitch (`down`, `down15`, `down30`, `down45`, `down60`, `down75`, `forward`) | preset name |
+| `gripper open\|close` | Open or close the parallel-jaw gripper (also accepts a float in `0..1`, `1 = open`) | `open`, `close`, or `0..1` |
 | `home` | Return arm to neutral home posture | none |
 | `wait` | Hold pose and re-observe to verify contact or settling | none |
 | `done` | Declare task completion and end the episode | none |

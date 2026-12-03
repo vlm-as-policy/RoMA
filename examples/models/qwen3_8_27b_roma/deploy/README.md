@@ -29,7 +29,8 @@ Extra arguments (for example `--reasoning-parser qwen3`) are forwarded directly 
 roma-infer \
   --base-url http://127.0.0.1:8000/v1 \
   --model h-siyuan/RoMA-27B \
-  --observation "TASK: Pick up the red cube and place it on the blue plate." \
+  --system-file examples/data/sample_system.txt \
+  --observation @examples/data/sample_observation.txt \
   --image examples/data/front_sample.jpg \
   --image examples/data/wrist_sample.jpg
 ```

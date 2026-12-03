@@ -150,11 +150,12 @@ def _render_view_jpeg_bytes(
         px_r = max(4.0, cam.fx * radius_cm / depth)
         draw.ellipse((u - px_r, v - px_r, u + px_r, v + px_r), fill=fill, outline=outline, width=2)
 
-    # Draw target plate/bin, cube, and fingertip marker sorted back-to-front.
+    # Draw target plate/bin, cube, and (in fixed external views) fingertip marker.
     _draw_disk(target_pos, 6.0, target_color, (35, 65, 120))
     _draw_disk(cube_pos, CUBE_HALF_CM, (212, 58, 52), (120, 24, 20))
-    tip_color = (45, 48, 54) if gripper_open else (20, 140, 82)
-    _draw_disk(fingertip_pos, 1.8, tip_color, (255, 255, 255))
+    if cam.name.lower() != "wrist":
+        tip_color = (45, 48, 54) if gripper_open else (20, 140, 82)
+        _draw_disk(fingertip_pos, 1.8, tip_color, (255, 255, 255))
 
     buf = io.BytesIO()
     img.save(buf, format="JPEG", quality=90)
@@ -259,7 +260,11 @@ class TabletopEpisode:
             "image_names": ["front.jpg", "wrist.jpg"],
         }
         if include_system:
-            payload["system"] = build_system_prompt(front_cam)
+            payload["system"] = build_system_prompt(
+                front_cam,
+                table_z_cm=TABLE_Z_CM,
+                robot_description="one single-arm 6-DoF tabletop manipulator with a parallel-jaw gripper (max opening 8.0 cm).",
+            )
         return payload
 
     def _apply_move(self, dx: float, dy: float, dz: float) -> tuple[bool, str]:
@@ -292,8 +297,9 @@ class TabletopEpisode:
             self.pitch_preset = str(cmd.args[0])
             return True, f"ok -> pitch={self.pitch_preset}", False
         if cmd.op == "gripper":
-            action = str(cmd.args[0])
-            if action == "close":
+            action = cmd.args[0]
+            closing = action == "close" or (isinstance(action, float) and action < 0.5)
+            if closing:
                 self.gripper_open = False
                 dist = math.sqrt(sum((a - b) ** 2 for a, b in zip(self.fingertip, self.cube_pos)))
                 if dist <= GRASP_RADIUS_CM:
@@ -483,8 +489,10 @@ def main() -> None:
         args.export_sample_images.mkdir(parents=True, exist_ok=True)
         (args.export_sample_images / "front_sample.jpg").write_bytes(base64.b64decode(obs["images"][0]))
         (args.export_sample_images / "wrist_sample.jpg").write_bytes(base64.b64decode(obs["images"][1]))
+        (args.export_sample_images / "sample_system.txt").write_text(obs["system"], encoding="utf-8")
+        (args.export_sample_images / "sample_observation.txt").write_text(obs["user_text"] + "\n", encoding="utf-8")
         manager.close({"episode_id": obs["episode_id"]})
-        print(f"Wrote sample images to {args.export_sample_images}")
+        print(f"Wrote sample images and prompt files to {args.export_sample_images}")
         return
 
     server = ThreadingHTTPServer((args.host, args.port), make_handler(manager))

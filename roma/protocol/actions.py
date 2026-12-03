@@ -14,7 +14,7 @@ from typing import Iterable
 MAX_COMMANDS_PER_TURN = 4
 TRANSLATION_AXES = ("x", "y", "z")
 ROTATION_AXES = ("yaw", "pitch", "roll")
-POINT_PRESETS = ("down", "down15", "down30", "down45")
+POINT_PRESETS = ("down", "down15", "down30", "down45", "down60", "down75", "forward")
 GRIPPER_STATES = ("open", "close")
 
 
@@ -73,9 +73,20 @@ def parse_command(line: str, *, allow_done: bool = True) -> PrimitiveCommand:
         raise ValueError(f"Invalid point command: {line!r} (expected one of {POINT_PRESETS})")
 
     if head == "gripper":
-        if len(tokens) == 2 and tokens[1].lower() in GRIPPER_STATES:
-            return PrimitiveCommand("gripper", (tokens[1].lower(),))
-        raise ValueError(f"Invalid gripper command: {line!r} (expected 'gripper open' or 'gripper close')")
+        if len(tokens) == 2:
+            raw = tokens[1].lower()
+            if raw in GRIPPER_STATES:
+                return PrimitiveCommand("gripper", (raw,))
+            try:
+                opening = _parse_finite_float(tokens[1], "gripper opening")
+            except ValueError:
+                pass
+            else:
+                if 0.0 <= opening <= 1.0:
+                    return PrimitiveCommand("gripper", (opening,))
+        raise ValueError(
+            f"Invalid gripper command: {line!r} (expected 'gripper open', 'gripper close', or 'gripper <0..1>')"
+        )
 
     if head in ("home", "wait"):
         if len(tokens) != 1:
@@ -106,7 +117,8 @@ def format_command(cmd: PrimitiveCommand) -> str:
     if cmd.op == "point":
         return f"point {cmd.args[0]}"
     if cmd.op == "gripper":
-        return f"gripper {cmd.args[0]}"
+        arg = cmd.args[0]
+        return f"gripper {arg:g}" if isinstance(arg, float) else f"gripper {arg}"
     if cmd.op in ("home", "wait", "done"):
         return cmd.op
     raise ValueError(f"Unsupported command op: {cmd.op!r}")

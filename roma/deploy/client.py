@@ -98,7 +98,7 @@ def main() -> None:
 
     system = args.system_file.read_text(encoding="utf-8") if args.system_file else DEFAULT_SYSTEM_PROMPT
     obs_text = (
-        Path(args.observation[1:]).read_text(encoding="utf-8")
+        Path(args.observation[1:]).read_text(encoding="utf-8").rstrip("\r\n")
         if args.observation.startswith("@")
         else args.observation
     )
