@@ -87,11 +87,67 @@ Full tables are in the [paper](https://arxiv.org/abs/2611.41797).
 ## Release Plan
 
 - [x] **Paper & Project Page**: [arXiv:2611.41797](https://arxiv.org/abs/2611.41797), [HF Paper](https://huggingface.co/papers/2611.41797), and [project page](https://vlm-as-policy.github.io/RoMA/)
-- [ ] **Model Weights**: `RoMA-27B` checkpoint on [Hugging Face](https://huggingface.co/collections/h-siyuan/roma)
-- [ ] **Inference & Serving**: `vLLM` serving recipe, OpenAI-compatible client, and closed-loop evaluation runner
-- [ ] **SFT Training**: multi-node `ms-swift` + DeepSpeed ZeRO-3 fine-tuning recipe on `Qwen3.8-27B`
-- [ ] **RL Training**: closed-loop multi-turn GRPO training on patched `veRL v0.8.0`
-- [ ] **Simulator Contract**: pluggable HTTP `/reset` / `/step` / `/close` interface and CPU reference simulator
+- [x] **Model Weights**: [`h-siyuan/RoMA-27B`](https://huggingface.co/h-siyuan/RoMA-27B) on [Hugging Face](https://huggingface.co/collections/h-siyuan/roma)
+- [x] **Inference & Serving**: `vLLM` serving recipe ([`deploy/`](examples/models/qwen3_8_27b_roma/deploy/README.md)), OpenAI-compatible client, and closed-loop evaluation runner ([`roma/deploy`](roma/deploy))
+- [x] **SFT Training**: multi-node `ms-swift` + DeepSpeed ZeRO-3 fine-tuning recipe on `Qwen3.8-27B` ([`run_sft.sh`](examples/models/qwen3_8_27b_roma/train/run_sft.sh))
+- [x] **RL Training**: closed-loop multi-turn GRPO training on patched `veRL v0.8.0` ([`3rdparty/verl`](3rdparty/verl), [`roma/rl`](roma/rl), [`run_rl.sh`](examples/models/qwen3_8_27b_roma/train/run_rl.sh))
+- [x] **Simulator Contract**: pluggable HTTP `/reset` / `/step` / `/close` interface ([`docs/simulator.md`](docs/simulator.md)) and CPU reference simulator ([`tabletop_sim.py`](examples/simulators/tabletop_sim.py))
+
+## Getting Started
+
+Install the lightweight client and run the CPU test suite:
+
+```bash
+git clone https://github.com/vlm-as-policy/RoMA.git && cd RoMA
+bash scripts/install.sh client
+bash scripts/install.sh check
+```
+
+Serve [`h-siyuan/RoMA-27B`](https://huggingface.co/h-siyuan/RoMA-27B) with vLLM (`vllm>=0.27.1`) and run closed-loop rollouts against any simulator implementing the HTTP contract:
+
+```bash
+# Serve RoMA-27B (2x H100 TP=2; a single 80 GB GPU works with TP=1)
+MODEL=h-siyuan/RoMA-27B TP=2 PORT=8000 \
+  bash examples/models/qwen3_8_27b_roma/deploy/run_server.sh
+
+# Run closed-loop evaluation against the built-in CPU reference simulator
+python3 examples/simulators/tabletop_sim.py --port 8080
+SIM_URL=http://127.0.0.1:8080 BASE_URL=http://127.0.0.1:8000/v1 \
+  TASKS_FILE=examples/data/rl_tasks_sample.jsonl \
+  bash examples/models/qwen3_8_27b_roma/deploy/run_client.sh
+```
+
+See the guides and recipes for full SFT, GRPO RL, and checkpoint export instructions:
+
+- [Installation](docs/getting_started/installation.md) — client, vLLM server, SFT (`ms-swift`), and RL (`veRL v0.8.0`) setup
+- [Quick Start](docs/getting_started/quickstart.md) — inference, SFT, closed-loop GRPO RL, and FSDP checkpoint export
+- [Simulator Contract](docs/simulator.md) — HTTP endpoints, observation/calibration contract, and primitive action space
+- [Recipes](examples/README.md) — ready-to-run shell recipes for [`deploy`](examples/models/qwen3_8_27b_roma/deploy/README.md) and [`train`](examples/models/qwen3_8_27b_roma/train/README.md)
+
+<details>
+<summary>Repository Layout</summary>
+
+```text
+3rdparty/verl/                          Pinned veRL v0.8.0 upstream revision, patches, and checkout verifier
+docs/                                   Installation, quick start, simulator contract, and README visual assets
+examples/
+  data/                                 Sample SFT JSONL, RL task manifest, and 384x384 calibrated frames
+  models/qwen3_8_27b_roma/
+    qwen3_8_27b.sh                      Shared model and serving configuration
+    deploy/                             vLLM serving and closed-loop client recipes
+    train/                              ms-swift SFT and veRL GRPO RL recipes
+  simulators/                           Lightweight CPU 3D tabletop reference HTTP simulator
+roma/
+  protocol/                             Primitive actions, reply parser, and unified prompt builder
+  deploy/                               OpenAI-compatible vLLM client and episode evaluation runner
+  sim/                                  HTTP simulator client
+  rl/                                   veRL AgentLoop, turn-batch GRPO assembly, and group filtering
+  data/                                 RL Parquet builder and SFT JSONL validator
+scripts/                                Installer, model downloader, checkpoint merger, and data CLIs
+tests/                                  CPU unit, integration, and repository hygiene tests
+```
+
+</details>
 
 ## Citation
 

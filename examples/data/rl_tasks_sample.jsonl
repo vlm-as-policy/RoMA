@@ -1,0 +1,4 @@
+{"spec": "place_cube_on_plate", "seed": 1, "max_turns": 20}
+{"spec": "place_cube_on_plate", "seed": 2, "max_turns": 20}
+{"spec": "pick_cube_to_bin", "seed": 1, "max_turns": 20}
+{"spec": "pick_cube_to_bin", "seed": 2, "max_turns": 20}

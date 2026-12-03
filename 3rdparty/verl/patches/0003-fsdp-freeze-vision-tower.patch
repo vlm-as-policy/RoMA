@@ -1,0 +1,80 @@
+diff --git a/verl/workers/config/engine.py b/verl/workers/config/engine.py
+index b5ad8e9..478a3a3 100644
+--- a/verl/workers/config/engine.py
++++ b/verl/workers/config/engine.py
+@@ -85,6 +85,7 @@ class EngineConfig(BaseConfig):
+         "use_remove_padding",
+         "forward_only",
+         "param_offload",
++        "freeze_vision_tower",
+     }
+     # whether to offload param
+     param_offload: bool = False
+@@ -113,6 +114,7 @@ class EngineConfig(BaseConfig):
+ 
+     seed: int = 42
+ 
++    freeze_vision_tower: bool = False
+     full_determinism: bool = False
+     router_replay: EngineRouterReplayConfig = field(default_factory=EngineRouterReplayConfig)
+ 
+diff --git a/verl/workers/engine/fsdp/transformer_impl.py b/verl/workers/engine/fsdp/transformer_impl.py
+index 2c66c6a..96a6e8d 100644
+--- a/verl/workers/engine/fsdp/transformer_impl.py
++++ b/verl/workers/engine/fsdp/transformer_impl.py
+@@ -302,6 +302,24 @@ class FSDPEngine(BaseEngine):
+ 
+             if self.model_config.enable_gradient_checkpointing:
+                 module.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
++            if not self.engine_config.forward_only and getattr(self.engine_config, "freeze_vision_tower", False):
++                frozen_params = 0
++                for param_name, param in module.named_parameters():
++                    is_vision = (
++                        param_name.startswith("visual.")
++                        or ".visual." in param_name
++                        or "vision_tower" in param_name
++                        or "vision_model" in param_name
++                    )
++                    is_aligner = any(
++                        token in param_name
++                        for token in ("merger", "aligner", "multi_modal_projector", "mm_projector")
++                    )
++                    if is_vision and not is_aligner:
++                        param.requires_grad_(False)
++                        frozen_params += 1
++                if self.rank == 0:
++                    logger.info(f"freeze_vision_tower=True froze {frozen_params} vision encoder parameters")
+         return module
+ 
+     def _build_lora_module(self, module):
+@@ -399,7 +417,7 @@ class FSDPEngine(BaseEngine):
+                 sync_module_states=True,
+                 device_mesh=self.device_mesh,
+                 forward_prefetch=self.engine_config.forward_prefetch,
+-                use_orig_params=self.engine_config.use_orig_params,
++                use_orig_params=self.engine_config.use_orig_params or getattr(self.engine_config, "freeze_vision_tower", False),
+                 cpu_offload=cpu_offload,
+             )
+         elif self.engine_config.strategy == "fsdp2":
+@@ -451,7 +469,8 @@ class FSDPEngine(BaseEngine):
+     def _build_optimizer(self, module):
+         from verl.workers.config.optimizer import build_optimizer
+ 
+-        optimizer = build_optimizer(module.parameters(), self.optimizer_config)
++        trainable_params = [param for param in module.parameters() if param.requires_grad]
++        optimizer = build_optimizer(trainable_params, self.optimizer_config)
+ 
+         return optimizer
+ 
+diff --git a/verl/workers/engine_workers.py b/verl/workers/engine_workers.py
+index bf379b4..a8f654a 100644
+--- a/verl/workers/engine_workers.py
++++ b/verl/workers/engine_workers.py
+@@ -569,6 +569,7 @@ class ActorRolloutRefWorker(Worker, DistProfilerExtension):
+                 self.config.actor.ppo_micro_batch_size_per_gpu
+             )
+             actor_training_config.engine_config.use_remove_padding = model_config.get("use_remove_padding", False)
++            actor_training_config.engine_config.freeze_vision_tower = bool(actor_config.freeze_vision_tower)
+ 
+             if self.config.actor.use_dynamic_bsz:
+                 assert self.config.rollout.log_prob_max_token_len_per_gpu is not None

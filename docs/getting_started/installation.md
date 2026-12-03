@@ -1,0 +1,76 @@
+# Installation
+
+RoMA uses separate Python environments for lightweight client/simulator usage, vLLM serving, supervised fine-tuning (`ms-swift`), and reinforcement learning (`veRL v0.8.0`).
+
+## Requirements
+
+- **OS**: Linux (x86_64 or aarch64) for GPU training and serving; Linux or macOS for the CPU client, reference simulator, and unit tests
+- **Python**: 3.10 or newer (3.12 recommended for GPU environments)
+- **GPU**: NVIDIA H100 or H200 (80 GB+) for Qwen3.8-27B BF16 serving, SFT, and RL
+- **Tools**: `bash`, `git`, `curl`, and CUDA-enabled PyTorch provisioned for your cluster
+
+## 1. Client, Reference Simulator, and Data Tools (CPU)
+
+```bash
+git clone https://github.com/vlm-as-policy/RoMA.git && cd RoMA
+bash scripts/install.sh client
+bash scripts/install.sh check
+```
+
+## 2. Inference Server (vLLM)
+
+In a dedicated Linux GPU environment with CUDA PyTorch, `vllm>=0.27.1`, and `transformers>=5.16.1`:
+
+```bash
+pip install "vllm>=0.27.1"
+pip install -e .
+```
+
+Download [`h-siyuan/RoMA-27B`](https://huggingface.co/h-siyuan/RoMA-27B) (for inference) or the base `Qwen/Qwen3.8-27B` checkpoint (for SFT):
+
+```bash
+# Released RoMA-27B weights
+MODEL_REPO=h-siyuan/RoMA-27B MODEL_REVISION=main DEST=/models/RoMA-27B bash scripts/download_model.sh
+
+# Base Qwen3.8-27B weights (for SFT from scratch)
+DEST=/models/Qwen3.8-27B bash scripts/download_model.sh
+```
+
+## 3. Supervised Fine-Tuning Environment (ms-swift)
+
+In a dedicated Linux GPU environment with CUDA PyTorch, FlashAttention, and Liger Kernel installed:
+
+```bash
+bash scripts/install.sh sft
+```
+
+This installs the pinned `ms-swift` commit (`e7119a6b954115eadeb0a975d745395aa912097c`), `deepspeed`, and the `roma` package.
+
+## 4. Reinforcement Learning Environment (veRL v0.8.0)
+
+In a dedicated Linux GPU environment with veRL v0.8.0's FSDP2, Ray, and vLLM dependencies installed:
+
+```bash
+bash scripts/install.sh rl
+```
+
+This runs [`3rdparty/verl/scripts/checkout_verl.sh`](../../3rdparty/verl/scripts/checkout_verl.sh) to clone veRL `v0.8.0` (`7aed6b230776`) into `3rdparty/verl/src/`, applies the three patches in `3rdparty/verl/patches/`, and installs both `verl` and `roma` in editable mode:
+
+| Patch | Purpose |
+| --- | --- |
+| `0001-agent-loop-multi-turn-episode-outputs.patch` | Allows an `AgentLoop` to return one independent `AgentLoopOutput` per episode turn and handles non-divisible worker chunking |
+| `0002-trainer-turn-batch-grpo-and-minibatches.patch` | Enables episode-level GRPO advantages across per-turn rows, fixed `num_mini_batches` updates, and padding-clean metrics |
+| `0003-fsdp-freeze-vision-tower.patch` | Wires `actor.freeze_vision_tower=True` into `FSDPEngine` (freezing ViT while keeping the vision-language aligner and LLM trainable) |
+
+To verify the patched checkout at any time (and automatically before every RL run):
+
+```bash
+bash 3rdparty/verl/scripts/checkout_verl.sh --check
+```
+
+Install the same `RoMA` tree and patched `veRL` checkout on every node of your Ray cluster.
+
+## Next Steps
+
+- [Quick Start](quickstart.md)
+- [Simulator Contract](../simulator.md)

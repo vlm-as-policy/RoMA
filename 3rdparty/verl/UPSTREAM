@@ -1,0 +1,4 @@
+# Sourced by 3rdparty/verl/scripts/checkout_verl.sh: pinned upstream veRL revision for patches/.
+VERL_URL=https://github.com/verl-project/verl.git
+VERL_TAG=v0.8.0
+VERL_COMMIT=7aed6b230776f963fa09509c10d9c3a767d1102c
