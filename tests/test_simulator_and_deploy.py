@@ -91,11 +91,12 @@ class SimulatorAndDeployTests(unittest.TestCase):
         self.assertTrue(reply_raw.startswith("<think>\nraw think\n</think>"))
         self.assertIn("COMMANDS:\nwait", reply_raw)
 
-        # Direct helper check
+        # Direct helper check (including empty-reply pass-through for closed-loop retries)
         self.assertEqual(
             normalize_model_reply({"reasoning": "abc", "content": "NOTES:\nx\nCOMMANDS:\nwait"}),
             "<think>\nabc\n</think>\n\nNOTES:\nx\nCOMMANDS:\nwait",
         )
+        self.assertEqual(normalize_model_reply({"content": ""}), "")
 
     def test_full_closed_loop_pick_and_place_success(self):
         # Compute exact cube and target positions for seed=1 via a probe reset.

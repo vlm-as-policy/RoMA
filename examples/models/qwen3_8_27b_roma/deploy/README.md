@@ -46,11 +46,15 @@ Start any simulator implementing the [RoMA simulator contract](../../../../docs/
 SIM_URL=http://127.0.0.1:8080 SPEC=place_cube_on_plate SEED=1 \
   bash examples/models/qwen3_8_27b_roma/deploy/run_client.sh
 
-# Task manifest with trajectory dump
+# Task manifest with concurrent workers, resumable trajectory dump, and summary JSON
 SIM_URL=http://127.0.0.1:8080 \
   TASKS_FILE=examples/data/rl_tasks_sample.jsonl \
+  CONCURRENCY=4 RESUME=1 \
   OUTPUT=/tmp/eval_trajectories.jsonl \
+  SUMMARY_OUT=/tmp/eval_summary.json \
   bash examples/models/qwen3_8_27b_roma/deploy/run_client.sh
 ```
 
-Set `ROMA_API_KEY` if your server requires bearer authentication.
+Both `SIM_URL` and `BASE_URL` accept comma-separated URL lists for load-balanced multi-server evaluation. Set `TOP_K=-1` to disable top-k truncation on vLLM servers, `PROMPT_VARIANT` to forward an explicit simulator prompt variant, and `ROMA_API_KEY` if your server requires bearer authentication.
+
+For the full 3,000-episode zero-shot LIBERO-Pro MuJoCo benchmark, see [`examples/eval/libero_pro/README.md`](../../../eval/libero_pro/README.md).

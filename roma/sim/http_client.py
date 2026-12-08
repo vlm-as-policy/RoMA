@@ -64,13 +64,29 @@ class SimulatorClient:
     def health(self) -> dict[str, Any]:
         return get_json(f"{self.base_url}/health", timeout=min(self.timeout, 30.0))
 
-    def reset(self, *, spec: str, seed: int, max_turns: int) -> dict[str, Any]:
+    def reset(
+        self,
+        *,
+        spec: str,
+        seed: int,
+        max_turns: int,
+        extra: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         if max_turns < 1:
             raise ValueError("max_turns must be positive")
+        payload: dict[str, Any] = dict(extra or {})
+        payload.update({"spec": spec, "seed": int(seed), "max_turns": int(max_turns)})
         return post_json(
             f"{self.base_url}/reset",
-            {"spec": spec, "seed": int(seed), "max_turns": int(max_turns)},
+            payload,
             timeout=self.timeout,
+        )
+
+    def keepalive(self, *, episode_id: str) -> dict[str, Any]:
+        return post_json(
+            f"{self.base_url}/keepalive",
+            {"episode_id": episode_id},
+            timeout=min(self.timeout, 15.0),
         )
 
     def step(self, *, episode_id: str, reply: str) -> dict[str, Any]:

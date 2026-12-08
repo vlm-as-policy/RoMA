@@ -77,6 +77,7 @@ def build_system_prompt(
     table_z_cm: float | None = None,
     robot_description: str | None = None,
     max_commands: int = 4,
+    allow_done: bool = True,
 ) -> str:
     """Build the RoMA system prompt, optionally embedding fixed front-camera calibration."""
     if max_commands < 1:
@@ -133,18 +134,20 @@ def build_system_prompt(
         "close along. 'opening' is the distance between the fingers in cm (0 = closed)."
     )
 
-    sections.append(
-        "Command grammar (one command per line):\n"
-        "  move <dx> <dy> <dz>           move the fingertip centre in a straight line by that offset (cm, base frame), keeping the orientation.\n"
-        "  move <x|y|z> <cm>             translate the fingertip centre along one axis (cm, base frame).\n"
-        "  rotate <roll|pitch|yaw> <deg> rotate the gripper about a base axis (roll = x, pitch = y, yaw = z) through the fingertip centre (deg).\n"
-        "  point down|down15|down30|down45|down60|down75|forward\n"
-        "                                snap to a preset orientation: fingers straight down, tilted 15..75 deg forward (+x), or pointing +x.\n"
-        "  gripper open|close            open or close the fingers (also accepts a number 0..1, 1 = open).\n"
-        "  home                          move the arm joints back to the neutral start pose.\n"
-        "  wait                          let physics settle for a moment.\n"
-        "  done                          declare the task complete (or impossible) and stop."
-    )
+    grammar_lines = [
+        "Command grammar (one command per line):",
+        "  move <dx> <dy> <dz>           move the fingertip centre in a straight line by that offset (cm, base frame), keeping the orientation.",
+        "  move <x|y|z> <cm>             translate the fingertip centre along one axis (cm, base frame).",
+        "  rotate <roll|pitch|yaw> <deg> rotate the gripper about a base axis (roll = x, pitch = y, yaw = z) through the fingertip centre (deg).",
+        "  point down|down15|down30|down45|down60|down75|forward",
+        "                                snap to a preset orientation: fingers straight down, tilted 15..75 deg forward (+x), or pointing +x.",
+        "  gripper open|close            open or close the fingers (also accepts a number 0..1, 1 = open).",
+        "  home                          move the arm joints back to the neutral start pose.",
+        "  wait                          let physics settle for a moment.",
+    ]
+    if allow_done:
+        grammar_lines.append("  done                          declare the task complete (or impossible) and stop.")
+    sections.append("\n".join(grammar_lines))
 
     sections.append(
         "RESPONSE FORMAT: every turn, first think inside <think> and </think>, then write two sections:\n"

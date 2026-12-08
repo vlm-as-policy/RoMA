@@ -42,7 +42,7 @@ SIM_URL=http://127.0.0.1:8080 \
   bash examples/models/qwen3_8_27b_roma/deploy/run_client.sh
 ```
 
-See [Deploying RoMA-27B](../../examples/models/qwen3_8_27b_roma/deploy/README.md) for server and decoding options (`temperature=0.3`, `top_p=1.0`, `max_tokens=4096`).
+See [Deploying RoMA-27B](../../examples/models/qwen3_8_27b_roma/deploy/README.md) for server and decoding options (`temperature=0.3`, `top_p=1.0`, `max_tokens=4096`) and [LIBERO-Pro Evaluation](../../examples/eval/libero_pro/README.md) for the 3,000-episode zero-shot MuJoCo benchmark.
 
 ## 2. Stage 1: Supervised Fine-Tuning (SFT)
 

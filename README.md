@@ -76,13 +76,13 @@ Scaling the synthesized pool from **100** to **5,000** environments lifts zero-s
 
 | Benchmark | Setting | Reference | RoMA-27B (Zero-Shot) |
 |---|---|---|---|
-| **LIBERO-Pro** (MuJoCo) | 3,000 rollouts (Spatial / Object / Goal) | — | **56.07%** (**70.8%** Spatial) |
+| **LIBERO-Pro** (MuJoCo) | 3,000 rollouts (Spatial / Object / Goal) | — | **57.00%** (**72.2%** Spatial) |
 | **RoboLab-120** (Isaac Sim) | 1,200 rollouts, unseen Robotiq gripper | 37.3% (PEAR-27B, RL in Isaac Sim) | **39.3%** (**53.0** Score, **22.9%** Complex) |
 | **Real PiPER + Pika** | 10 tasks × 3 trials, zero real-robot data | — | **23 / 30** |
 | **Inference Latency** | 2× H100 (`TP=2`, `BS=1`), 60 LIBERO-Pro tasks | 42.23 s/turn (PEAR-27B) | **4.75 s/turn** (**8.9×** faster) |
 | **General Benchmarks** | MATH-500 / RealWorldQA / MMMU (paired) | 98.0 / 83.4 / 79.9 (`Qwen3.8-27B` Base) | **98.6 / 83.5 / 79.6** |
 
-Full tables are in the [paper](https://arxiv.org/abs/2611.41797).
+Full tables are in the [paper](https://arxiv.org/abs/2611.41797). The released pure-proprioceptive [LIBERO-Pro evaluator](examples/eval/libero_pro/README.md) reproduces **57.00%** (1,710/3,000; **72.2%** Spatial, **53.5%** Object, **45.3%** Goal), compared with 56.07% reported in the paper.
 
 ## Release Plan
 
@@ -92,6 +92,7 @@ Full tables are in the [paper](https://arxiv.org/abs/2611.41797).
 - [x] **SFT Training**: multi-node `ms-swift` + DeepSpeed ZeRO-3 fine-tuning recipe on `Qwen3.8-27B` ([`run_sft.sh`](examples/models/qwen3_8_27b_roma/train/run_sft.sh))
 - [x] **RL Training**: closed-loop multi-turn GRPO training on patched `veRL v0.8.0` ([`3rdparty/verl`](3rdparty/verl), [`roma/rl`](roma/rl), [`run_rl.sh`](examples/models/qwen3_8_27b_roma/train/run_rl.sh))
 - [x] **Simulator Contract**: pluggable HTTP `/reset` / `/step` / `/close` interface ([`docs/simulator.md`](docs/simulator.md)) and CPU reference simulator ([`tabletop_sim.py`](examples/simulators/tabletop_sim.py))
+- [x] **LIBERO-Pro Evaluation**: multi-worker MuJoCo HTTP simulator, 6-cell / 3,000-episode manifest generator, and concurrent resumable evaluator ([`examples/eval/libero_pro/`](examples/eval/libero_pro/README.md))
 
 ## Getting Started
 
@@ -122,7 +123,8 @@ See the guides and recipes for full SFT, GRPO RL, and checkpoint export instruct
 - [Installation](docs/getting_started/installation.md) — client, vLLM server, SFT (`ms-swift`), and RL (`veRL v0.8.0`) setup
 - [Quick Start](docs/getting_started/quickstart.md) — inference, SFT, closed-loop GRPO RL, and FSDP checkpoint export
 - [Simulator Contract](docs/simulator.md) — HTTP endpoints, observation/calibration contract, and primitive action space
-- [Recipes](examples/README.md) — ready-to-run shell recipes for [`deploy`](examples/models/qwen3_8_27b_roma/deploy/README.md) and [`train`](examples/models/qwen3_8_27b_roma/train/README.md)
+- [LIBERO-Pro Evaluation](examples/eval/libero_pro/README.md) — zero-shot 6-cell / 3,000-episode MuJoCo benchmark reproduction
+- [Recipes](examples/README.md) — ready-to-run shell recipes for [`deploy`](examples/models/qwen3_8_27b_roma/deploy/README.md), [`eval`](examples/README.md), and [`train`](examples/models/qwen3_8_27b_roma/train/README.md)
 
 <details>
 <summary>Repository Layout</summary>
@@ -132,6 +134,8 @@ See the guides and recipes for full SFT, GRPO RL, and checkpoint export instruct
 docs/                                   Installation, quick start, simulator contract, and README visual assets
 examples/
   data/                                 Sample SFT JSONL, RL task manifest, and 384x384 calibrated frames
+  eval/
+    libero_pro/                         LIBERO-Pro installer, multi-worker simulator launcher, and 3,000-ep eval recipe
   models/qwen3_8_27b_roma/
     qwen3_8_27b.sh                      Shared model and serving configuration
     deploy/                             vLLM serving and closed-loop client recipes
@@ -139,11 +143,11 @@ examples/
   simulators/                           Lightweight CPU 3D tabletop reference HTTP simulator
 roma/
   protocol/                             Primitive actions, reply parser, and unified prompt builder
-  deploy/                               OpenAI-compatible vLLM client and episode evaluation runner
-  sim/                                  HTTP simulator client
+  deploy/                               OpenAI-compatible vLLM client and concurrent episode evaluation runner
+  sim/                                  HTTP simulator client and LIBERO-Pro (MuJoCo) server
   rl/                                   veRL AgentLoop, turn-batch GRPO assembly, and group filtering
   data/                                 RL Parquet builder and SFT JSONL validator
-scripts/                                Installer, model downloader, checkpoint merger, and data CLIs
+scripts/                                Installer, model downloader, checkpoint merger, data, and LIBERO-Pro CLIs
 tests/                                  CPU unit, integration, and repository hygiene tests
 ```
 
@@ -165,6 +169,6 @@ tests/                                  CPU unit, integration, and repository hy
 
 ## Acknowledgements and License
 
-RoMA builds upon [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B), [SAPIEN](https://github.com/haosulab/SAPIEN), [veRL](https://github.com/verl-project/verl), [ms-swift](https://github.com/modelscope/ms-swift), [vLLM](https://github.com/vllm-project/vllm), and [Ray](https://github.com/ray-project/ray), and is evaluated on LIBERO-Pro and RoboLab-120. We thank their authors.
+RoMA builds upon [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B), [SAPIEN](https://github.com/haosulab/SAPIEN), [veRL](https://github.com/verl-project/verl), [ms-swift](https://github.com/modelscope/ms-swift), [vLLM](https://github.com/vllm-project/vllm), and [Ray](https://github.com/ray-project/ray), and is evaluated on [LIBERO-Pro](https://github.com/Zxy-MLlab/LIBERO-PRO) and [RoboLab-120](https://github.com/NVlabs/RoboLab). We thank their authors.
 
 This repository is released under the [Apache-2.0 License](LICENSE).

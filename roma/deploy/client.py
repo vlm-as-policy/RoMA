@@ -6,11 +6,13 @@ import argparse
 import base64
 import mimetypes
 import os
+import random
+import time
 from pathlib import Path
 from typing import Any, Sequence
 
 from roma.protocol.prompt import DEFAULT_SYSTEM_PROMPT, build_openai_messages
-from roma.sim.http_client import post_json
+from roma.sim.http_client import SimulatorHTTPError, post_json
 
 _SUPPORTED_IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp"}
 
@@ -41,7 +43,7 @@ def normalize_model_reply(message: dict[str, Any]) -> str:
         if "</think>" in reply and "<think>" not in reply:
             reply = f"<think>\n{reply}"
     if not reply.strip():
-        raise ValueError("The model server returned an empty reply")
+        return ""
     return reply
 
 
@@ -54,11 +56,13 @@ def predict(
     *,
     temperature: float = 0.3,
     top_p: float = 1.0,
+    top_k: int | None = None,
     max_tokens: int = 4096,
     enable_thinking: bool = True,
     reasoning_effort: str | None = "medium",
     api_key: str | None = None,
     timeout: float = 300.0,
+    retries: int = 1,
 ) -> str:
     """Query an OpenAI-compatible vLLM server for one RoMA turn reply."""
     chat_template_kwargs: dict[str, Any] = {"enable_thinking": bool(enable_thinking)}
@@ -73,13 +77,33 @@ def predict(
         "max_tokens": int(max_tokens),
         "chat_template_kwargs": chat_template_kwargs,
     }
+    if top_k is not None:
+        payload["top_k"] = int(top_k)
+
     key = api_key if api_key is not None else os.getenv("ROMA_API_KEY")
     headers = {"Authorization": f"Bearer {key}"} if key else None
-    result = post_json(base_url.rstrip("/") + "/chat/completions", payload, headers=headers, timeout=timeout)
-    choices = result.get("choices") or []
-    if not choices or "message" not in choices[0]:
-        raise ValueError(f"Malformed chat completion response: {result!r}")
-    return normalize_model_reply(choices[0]["message"])
+    endpoint = base_url.rstrip("/") + "/chat/completions"
+
+    attempts = max(1, int(retries))
+    last_exc: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            result = post_json(endpoint, payload, headers=headers, timeout=timeout)
+            choices = result.get("choices") or []
+            if not choices or "message" not in choices[0]:
+                raise ValueError(f"Malformed chat completion response: {result!r}")
+            return normalize_model_reply(choices[0]["message"])
+        except SimulatorHTTPError as exc:
+            last_exc = exc
+            if exc.status not in (429, 500, 502, 503, 504) or attempt + 1 >= attempts:
+                raise
+        except OSError as exc:
+            last_exc = exc
+            if attempt + 1 >= attempts:
+                raise
+        time.sleep(min(30.0, 2.0 * (attempt + 1)) + random.random())
+    assert last_exc is not None
+    raise last_exc
 
 
 def main() -> None:
@@ -91,6 +115,7 @@ def main() -> None:
     parser.add_argument("--image", type=Path, action="append", default=[], help="Ordered camera image paths (front, then wrist)")
     parser.add_argument("--temperature", type=float, default=0.3)
     parser.add_argument("--top-p", type=float, default=1.0)
+    parser.add_argument("--top-k", type=int, default=None)
     parser.add_argument("--max-tokens", type=int, default=4096)
     parser.add_argument("--no-thinking", action="store_true")
     parser.add_argument("--reasoning-effort", default="medium")
@@ -111,6 +136,7 @@ def main() -> None:
         image_urls,
         temperature=args.temperature,
         top_p=args.top_p,
+        top_k=args.top_k,
         max_tokens=args.max_tokens,
         enable_thinking=not args.no_thinking,
         reasoning_effort=None if args.no_thinking else args.reasoning_effort,

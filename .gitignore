@@ -7,5 +7,6 @@ __pycache__/
 build/
 dist/
 3rdparty/verl/src/
+3rdparty/libero_pro/
 runs/
 *.parquet

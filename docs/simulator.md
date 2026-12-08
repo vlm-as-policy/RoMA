@@ -11,6 +11,7 @@ The simulator server must support concurrent episodes and assign a unique `episo
 | `GET /health` | — | `{"status": "ok", ...}` |
 | `POST /reset` | `{"spec": "<task_id>", "seed": 1, "max_turns": 40}` | `{"episode_id": "...", "system": "...", "user_text": "...", "images": ["<b64_jpeg>", ...]}` |
 | `POST /step` | `{"episode_id": "...", "reply": "<model_reply>"}` | Continuing: `{"done": false, "user_text": "...", "images": [...]}`<br>Terminal: `{"done": true, "outcome": "success" \| "failure"}` |
+| `POST /keepalive` | `{"episode_id": "..."}` | `{}` (optional; refreshes idle TTL on multi-worker servers) |
 | `POST /close` | `{"episode_id": "..."}` | `{}` (releases episode resources) |
 
 - **Images**: Ordered list of base64-encoded JPEG strings (`front` view first, then `wrist` view). Each turn receives only the current views (no multi-turn frame stacking).
@@ -72,7 +73,7 @@ During GRPO RL (`roma/rl/episode.py` and `roma/rl/turn_batch.py`):
 - Terminal binary reward (`0` or `1`) is evaluated once per episode, group-normalized once per episode via upstream GRPO, and broadcast to all generated turns of that episode.
 - Validation reports one outcome per episode. Training metrics log `roma/episode_success_rate`, `roma/episode_success_rate_all`, `roma/episode_count`, `roma/turn_count`, `roma/groups_total`, `roma/groups_with_signal`, and `roma/groups_selected`.
 
-## Reference Simulator
+## Reference & Benchmark Simulators
 
 Start the lightweight CPU reference simulator to test the full protocol locally:
 
@@ -80,4 +81,4 @@ Start the lightweight CPU reference simulator to test the full protocol locally:
 python3 examples/simulators/tabletop_sim.py --host 127.0.0.1 --port 8080
 ```
 
-See [`examples/simulators/README.md`](../examples/simulators/README.md) for supported specs and usage.
+See [`examples/simulators/README.md`](../examples/simulators/README.md) for supported specs and usage. For the full zero-shot MuJoCo benchmark simulator (`roma-libero-pro-server`), see [`examples/eval/libero_pro/README.md`](../examples/eval/libero_pro/README.md).

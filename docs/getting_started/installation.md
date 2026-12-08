@@ -70,7 +70,18 @@ bash 3rdparty/verl/scripts/checkout_verl.sh --check
 
 Install the same `RoMA` tree and patched `veRL` checkout on every node of your Ray cluster.
 
+## 5. LIBERO-Pro Evaluation Environment (MuJoCo)
+
+In a dedicated Python 3.10–3.11 environment (isolated from vLLM so `numpy<2` and `robosuite==1.4.1` stay clean):
+
+```bash
+bash examples/eval/libero_pro/install_libero_pro.sh
+```
+
+See [LIBERO-Pro Evaluation](../../examples/eval/libero_pro/README.md) for OSMesa/EGL setup, multi-worker serving, and 3,000-rollout reproduction.
+
 ## Next Steps
 
 - [Quick Start](quickstart.md)
+- [LIBERO-Pro Evaluation](../../examples/eval/libero_pro/README.md)
 - [Simulator Contract](../simulator.md)
