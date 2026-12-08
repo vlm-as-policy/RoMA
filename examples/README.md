@@ -6,5 +6,6 @@ Each recipe is a self-contained shell script with user-adjustable variables at t
   - **[deploy](models/qwen3_8_27b_roma/deploy/README.md)** — serve `h-siyuan/RoMA-27B` with vLLM (`TP=2`, BF16) and run single-turn or closed-loop evaluation
   - **[train](models/qwen3_8_27b_roma/train/README.md)** — Stage 1 SFT (`ms-swift` + DeepSpeed ZeRO-3) and Stage 2 closed-loop GRPO RL (`veRL v0.8.0`)
 - **[eval/libero_pro](eval/libero_pro/README.md)** — zero-shot LIBERO-Pro (MuJoCo) 6-cell / 3,000-episode benchmark server and concurrent evaluator
+- **[eval/robolab](eval/robolab/README.md)** — zero-shot RoboLab-120 (Isaac Sim) 120-task / 1,200-episode multi-GPU evaluator and difficulty-stratified scorer
 - **[simulators](simulators/README.md)** — lightweight CPU 3D tabletop kinematic HTTP simulator implementing the RoMA contract
 - **[data](data)** — sample SFT JSONL, RL task manifest, and calibrated 384×384 sample frames

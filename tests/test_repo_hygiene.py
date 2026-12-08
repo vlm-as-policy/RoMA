@@ -42,13 +42,13 @@ class RepoHygieneTests(unittest.TestCase):
 
     def test_no_machine_specific_paths(self):
         compiled = [re.compile(pat, re.IGNORECASE) for pat in DISALLOWED_PATH_PATTERNS]
-        text_exts = {".py", ".sh", ".md", ".yaml", ".yml", ".toml", ".jsonl", ".patch", ".txt"}
+        text_exts = {".py", ".sh", ".md", ".yaml", ".yml", ".toml", ".jsonl", ".patch", ".txt", ".csv"}
         for path in sorted(REPO_ROOT.rglob("*")):
             if not path.is_file():
                 continue
             if path == Path(__file__).resolve():
                 continue
-            if path.suffix not in text_exts and path.name not in ("UPSTREAM", "LICENSE", ".gitignore"):
+            if path.suffix not in text_exts and path.name not in ("UPSTREAM", "LICENSE", "NOTICE", ".gitignore"):
                 continue
             content = path.read_text(encoding="utf-8", errors="ignore")
             for pat in compiled:

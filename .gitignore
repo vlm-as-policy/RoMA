@@ -8,5 +8,6 @@ build/
 dist/
 3rdparty/verl/src/
 3rdparty/libero_pro/
+3rdparty/robolab/
 runs/
 *.parquet

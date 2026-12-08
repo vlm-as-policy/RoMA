@@ -20,6 +20,10 @@ dev = ["numpy>=1.26", "Pillow>=10.0", "pyarrow>=15.0", "pytest>=8.0"]
 roma-infer = "roma.deploy.client:main"
 roma-eval = "roma.deploy.runner:main"
 roma-libero-pro-server = "roma.sim.libero_pro.server:main"
+roma-robolab-eval = "roma.sim.robolab.worker:main"
 
 [tool.setuptools.packages.find]
 include = ["roma*"]
+
+[tool.setuptools.package-data]
+"roma.sim.robolab" = ["*.csv"]

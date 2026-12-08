@@ -80,8 +80,19 @@ bash examples/eval/libero_pro/install_libero_pro.sh
 
 See [LIBERO-Pro Evaluation](../../examples/eval/libero_pro/README.md) for OSMesa/EGL setup, multi-worker serving, and 3,000-rollout reproduction.
 
+## 6. RoboLab-120 Evaluation Environment (Isaac Sim)
+
+On a Linux x86_64 GPU machine with NVIDIA Vulkan/EGL drivers, `git-lfs`, and `uv`:
+
+```bash
+bash examples/eval/robolab/install_robolab.sh
+```
+
+See [RoboLab-120 Evaluation](../../examples/eval/robolab/README.md) for upstream asset licensing notes, multi-GPU worker launch, and 1,200-rollout reproduction.
+
 ## Next Steps
 
 - [Quick Start](quickstart.md)
 - [LIBERO-Pro Evaluation](../../examples/eval/libero_pro/README.md)
+- [RoboLab-120 Evaluation](../../examples/eval/robolab/README.md)
 - [Simulator Contract](../simulator.md)

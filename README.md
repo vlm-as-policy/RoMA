@@ -93,6 +93,7 @@ Full tables are in the [paper](https://arxiv.org/abs/2611.41797). The released p
 - [x] **RL Training**: closed-loop multi-turn GRPO training on patched `veRL v0.8.0` ([`3rdparty/verl`](3rdparty/verl), [`roma/rl`](roma/rl), [`run_rl.sh`](examples/models/qwen3_8_27b_roma/train/run_rl.sh))
 - [x] **Simulator Contract**: pluggable HTTP `/reset` / `/step` / `/close` interface ([`docs/simulator.md`](docs/simulator.md)) and CPU reference simulator ([`tabletop_sim.py`](examples/simulators/tabletop_sim.py))
 - [x] **LIBERO-Pro Evaluation**: multi-worker MuJoCo HTTP simulator, 6-cell / 3,000-episode manifest generator, and concurrent resumable evaluator ([`examples/eval/libero_pro/`](examples/eval/libero_pro/README.md))
+- [x] **RoboLab-120 Evaluation**: multi-GPU Isaac Sim worker, DROID motion controller, 120-task / 1,200-episode job scheduler, and difficulty-stratified scorer ([`examples/eval/robolab/`](examples/eval/robolab/README.md))
 
 ## Getting Started
 
@@ -124,6 +125,7 @@ See the guides and recipes for full SFT, GRPO RL, and checkpoint export instruct
 - [Quick Start](docs/getting_started/quickstart.md) — inference, SFT, closed-loop GRPO RL, and FSDP checkpoint export
 - [Simulator Contract](docs/simulator.md) — HTTP endpoints, observation/calibration contract, and primitive action space
 - [LIBERO-Pro Evaluation](examples/eval/libero_pro/README.md) — zero-shot 6-cell / 3,000-episode MuJoCo benchmark reproduction
+- [RoboLab-120 Evaluation](examples/eval/robolab/README.md) — zero-shot 120-task / 1,200-episode Isaac Sim benchmark reproduction
 - [Recipes](examples/README.md) — ready-to-run shell recipes for [`deploy`](examples/models/qwen3_8_27b_roma/deploy/README.md), [`eval`](examples/README.md), and [`train`](examples/models/qwen3_8_27b_roma/train/README.md)
 
 <details>
@@ -136,6 +138,7 @@ examples/
   data/                                 Sample SFT JSONL, RL task manifest, and 384x384 calibrated frames
   eval/
     libero_pro/                         LIBERO-Pro installer, multi-worker simulator launcher, and 3,000-ep eval recipe
+    robolab/                            RoboLab-120 installer and multi-GPU Isaac Sim 1,200-ep eval recipe
   models/qwen3_8_27b_roma/
     qwen3_8_27b.sh                      Shared model and serving configuration
     deploy/                             vLLM serving and closed-loop client recipes
@@ -144,10 +147,10 @@ examples/
 roma/
   protocol/                             Primitive actions, reply parser, and unified prompt builder
   deploy/                               OpenAI-compatible vLLM client and concurrent episode evaluation runner
-  sim/                                  HTTP simulator client and LIBERO-Pro (MuJoCo) server
+  sim/                                  HTTP simulator client, LIBERO-Pro (MuJoCo) server, and RoboLab-120 (Isaac Sim) worker
   rl/                                   veRL AgentLoop, turn-batch GRPO assembly, and group filtering
   data/                                 RL Parquet builder and SFT JSONL validator
-scripts/                                Installer, model downloader, checkpoint merger, data, and LIBERO-Pro CLIs
+scripts/                                Installer, model downloader, checkpoint merger, data, LIBERO-Pro, and RoboLab CLIs
 tests/                                  CPU unit, integration, and repository hygiene tests
 ```
 
@@ -169,6 +172,6 @@ tests/                                  CPU unit, integration, and repository hy
 
 ## Acknowledgements and License
 
-RoMA builds upon [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B), [SAPIEN](https://github.com/haosulab/SAPIEN), [veRL](https://github.com/verl-project/verl), [ms-swift](https://github.com/modelscope/ms-swift), [vLLM](https://github.com/vllm-project/vllm), and [Ray](https://github.com/ray-project/ray), and is evaluated on [LIBERO-Pro](https://github.com/Zxy-MLlab/LIBERO-PRO) and [RoboLab-120](https://github.com/NVlabs/RoboLab). We thank their authors.
+RoMA builds upon [Qwen3.8-27B](https://huggingface.co/Qwen/Qwen3.8-27B), [SAPIEN](https://github.com/haosulab/SAPIEN), [veRL](https://github.com/verl-project/verl), [ms-swift](https://github.com/modelscope/ms-swift), [vLLM](https://github.com/vllm-project/vllm), and [Ray](https://github.com/ray-project/ray), and is evaluated on [LIBERO-Pro](https://github.com/Zxy-MLlab/LIBERO-PRO) and [RoboLab-120](https://github.com/NVlabs/RoboLab) (using the Apache-2.0 RoboLab motion controller adapted from [PEAR](https://github.com/mit-han-lab/pear)). We thank their authors.
 
-This repository is released under the [Apache-2.0 License](LICENSE).
+This repository is released under the [Apache-2.0 License](LICENSE); see [NOTICE](NOTICE) for third-party attributions.

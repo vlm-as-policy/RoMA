@@ -1,0 +1,19 @@
+RoMA
+Copyright contributors to the RoMA project
+
+This product includes software adapted from PEAR (https://github.com/mit-han-lab/pear),
+Copyright contributors to the PEAR project, licensed under the Apache License, Version 2.0:
+roma/sim/robolab/controller.py is adapted from pear/envs/robolab/controller.py, and
+roma/sim/robolab/worker.py incorporates RoboLab Isaac Kit launch and environment reset
+patterns adapted from PEAR.
+
+This product includes patches derived from veRL (https://github.com/verl-project/verl),
+Copyright veRL Authors, licensed under the Apache License, Version 2.0:
+3rdparty/verl/patches/ modifies upstream veRL v0.8.0 source files.
+
+This product includes benchmark task catalog metadata (task class names, difficulty tiers,
+episode durations, and subtask counts) derived from NVIDIA RoboLab
+(https://github.com/NVlabs/RoboLab), Copyright NVIDIA CORPORATION & AFFILIATES, licensed
+under the Apache License, Version 2.0: roma/sim/robolab/tasks_120.csv. RoboLab 3D USD
+assets and NVIDIA Isaac Sim are not redistributed in this repository and remain governed
+by their respective upstream licenses.
