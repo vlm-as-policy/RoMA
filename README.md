@@ -1,4 +1,10 @@
-<h2 align="center">RoMA: VLM as Universal Robot Policy via Environment Scaling</h2>
+<h2 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/roma-icon-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/roma-icon-light.svg">
+    <img src="docs/assets/roma-icon-light.svg" alt="" height="22">
+  </picture>&nbsp;RoMA: VLM as Universal Robot Policy via Environment Scaling
+</h2>
 
 <p align="center">
   <a href="https://sy-h.com/">Siyuan Hu</a><sup>1</sup>,
