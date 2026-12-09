@@ -70,6 +70,8 @@ MODEL=/runs/roma-sft/checkpoint-final \
 
 | RL Setting | Default | Meaning |
 | --- | --- | --- |
+| `RAY_ADDRESS` | `auto` (`NNODES>1`) / empty (`NNODES=1`) | Ray cluster address passed to `ray_kwargs.ray_init.address` (auto-connects when `NNODES>1`; supports IPv6 `[host]:port`) |
+| `AGENT_WORKERS` | `8` (`NNODES=1`) / `2*NNODES` (`NNODES>1`) | Number of Ray `AgentLoopWorker` actors handling rollout tokenization and image preprocessing |
 | `ROMA_SIM_URL` / `ROMA_SIM_URLS_FILE` | — | Single/comma-separated URLs or hot-reloaded JSON/text URL list for consistent-hash affinity routing, 429 backoff, and failover |
 | `ROMA_SIM_AFFINITY` / `ROMA_SIM_KEEPALIVE` | `spec` / `60` | Affinity key (`spec`, `spec_seed`, `random`) and background `/keepalive` heartbeat interval (seconds) |
 | `TARGET_GROUPS` + `OVERSAMPLE_GROUPS` | `128` + `48` (`176`) | Groups sampled per wave (`176 × 16 = 2,816` rollouts/step) |

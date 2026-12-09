@@ -37,6 +37,8 @@ fi
 NNODES=${NNODES:-1}
 NPROC_PER_NODE=${NPROC_PER_NODE:-8}
 TP=${TP:-2}
+RAY_ADDRESS=${RAY_ADDRESS:-}
+AGENT_WORKERS=${AGENT_WORKERS:-$((NNODES > 1 ? NNODES * 2 : 8))}
 
 # Group batching: sample TARGET_GROUPS + OVERSAMPLE_GROUPS per wave, keep up to
 # TARGET_GROUPS signal-bearing (non-zero-variance) groups when FILTER_ZERO_VAR=True.
@@ -107,6 +109,15 @@ fi
 
 export PYTHONPATH="$ROOT:$VERL_SRC${PYTHONPATH:+:$PYTHONPATH}"
 mkdir -p "$OUTPUT"
+
+if [ -z "$RAY_ADDRESS" ] && ((NNODES > 1)); then
+  RAY_ADDRESS=auto
+fi
+
+RAY_INIT_ARGS=()
+if [ -n "$RAY_ADDRESS" ]; then
+  RAY_INIT_ARGS+=("+ray_kwargs.ray_init.address=\"$RAY_ADDRESS\"")
+fi
 
 EXTRA_TEMPLATE_ARGS=()
 if [ -n "$REASONING_EFFORT" ]; then
@@ -184,7 +195,9 @@ exec "$PYTHON" -m verl.trainer.main_ppo \
   "actor_rollout_ref.rollout.temperature=$TEMPERATURE" \
   "actor_rollout_ref.rollout.val_kwargs.n=$VAL_N" \
   actor_rollout_ref.rollout.agent.default_agent_loop=roma_simulator \
+  "actor_rollout_ref.rollout.agent.num_workers=$AGENT_WORKERS" \
   "actor_rollout_ref.rollout.agent.agent_loop_config_path=$RECIPE_DIR/agent_loop.yaml" \
+  ${RAY_INIT_ARGS[@]+"${RAY_INIT_ARGS[@]}"} \
   "${SIM_ENV_ARGS[@]}" \
   "+ray_kwargs.ray_init.runtime_env.env_vars.PYTHONPATH=$ROOT:$VERL_SRC" \
   "trainer.nnodes=$NNODES" \
