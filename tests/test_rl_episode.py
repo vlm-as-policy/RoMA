@@ -1,19 +1,25 @@
 import asyncio
+import json
 import os
+import tempfile
 import unittest
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from threading import Thread
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from examples.simulators.tabletop_sim import TabletopSimManager, make_handler
 from roma.rl.episode import EpisodeRunner, strip_trailing_eos
+from roma.sim.http_client import SimulatorClient, SimulatorHTTPError
+from roma.sim.pool import find_free_port
 
 
 class MockRunner(EpisodeRunner):
-    def __init__(self, reply_map, *, fail_on_turn=None):
+    def __init__(self, reply_map, *, fail_on_turn=None, delay_s=0.0):
         self.reply_map = reply_map
         self.fail_on_turn = fail_on_turn
+        self.delay_s = float(delay_s)
         self.calls = []
         self.turn = 0
         self.rollout_config = SimpleNamespace(response_length=16)
@@ -33,6 +39,8 @@ class MockRunner(EpisodeRunner):
         return [100 + self.turn]
 
     async def generate(self, **kwargs):
+        if self.delay_s > 0:
+            await asyncio.sleep(self.delay_s)
         self.calls.append(kwargs)
         if self.fail_on_turn is not None and len(self.calls) == self.fail_on_turn:
             raise RuntimeError("simulated vLLM failure")
@@ -93,6 +101,105 @@ class RLEpisodeTests(unittest.TestCase):
                     )
                 )
         self.assertEqual(self.manager.active_count(), 0)
+
+    def test_multi_url_failover_and_429_async_backoff(self):
+        mgr_a = TabletopSimManager(max_episodes=1)
+        mgr_b = TabletopSimManager(max_episodes=1)
+        srv_a = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(mgr_a))
+        srv_b = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(mgr_b))
+        Thread(target=srv_a.serve_forever, daemon=True).start()
+        Thread(target=srv_b.serve_forever, daemon=True).start()
+        self.addCleanup(srv_a.server_close)
+        self.addCleanup(srv_a.shutdown)
+        self.addCleanup(srv_b.server_close)
+        self.addCleanup(srv_b.shutdown)
+        url_a = f"http://127.0.0.1:{srv_a.server_port}"
+        url_b = f"http://127.0.0.1:{srv_b.server_port}"
+
+        # Fill server A's single slot so a reset routed to A must fail over to B.
+        blocker = SimulatorClient(url_a).reset(spec="place_cube_on_plate", seed=9, max_turns=2)
+        try:
+            runner = MockRunner({1: "COMMANDS:\nwait"})
+            with patch.dict(os.environ, {"ROMA_SIM_URL": f"{url_a},{url_b}", "ROMA_SIM_CAPACITY_WAIT": "5"}):
+                rows = asyncio.run(
+                    runner.run(
+                        {"logprobs": True},
+                        extra_info={"spec": "place_cube_on_plate", "seed": 1, "max_turns": 1},
+                    )
+                )
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(mgr_b.active_count(), 0)
+        finally:
+            SimulatorClient(url_a).close(episode_id=blocker["episode_id"])
+
+        # Two concurrent episodes competing for 1 slot on server A: the second backs off on 429 and succeeds.
+        async def _run_two():
+            r1 = MockRunner({1: "COMMANDS:\nwait"}, delay_s=0.15)
+            r2 = MockRunner({1: "COMMANDS:\nwait"}, delay_s=0.05)
+            return await asyncio.gather(
+                r1.run({"logprobs": True}, extra_info={"spec": "place_cube_on_plate", "seed": 1, "max_turns": 1}),
+                r2.run({"logprobs": True}, extra_info={"spec": "place_cube_on_plate", "seed": 2, "max_turns": 1}),
+            )
+
+        with patch.dict(os.environ, {"ROMA_SIM_URL": url_a, "ROMA_SIM_CAPACITY_WAIT": "10"}):
+            out1, out2 = asyncio.run(_run_two())
+        self.assertEqual((len(out1), len(out2)), (1, 1))
+        self.assertEqual(mgr_a.active_count(), 0)
+
+    def test_hot_reload_urls_file_keepalive_and_fast_fail_400(self):
+        keepalive_hits = []
+        orig_keepalive = self.manager.keepalive
+
+        def _counting_keepalive(body):
+            keepalive_hits.append(body["episode_id"])
+            return orig_keepalive(body)
+
+        self.manager.keepalive = _counting_keepalive
+        dead_port = find_free_port("127.0.0.1")
+        dead_url = f"http://127.0.0.1:{dead_port}"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            urls_file = Path(tmp) / "sim_urls.json"
+            urls_file.write_text(json.dumps([dead_url]), encoding="utf-8")
+
+            async def _run_with_hot_swap():
+                async def _swap_later():
+                    await asyncio.sleep(0.15)
+                    urls_file.write_text(json.dumps([self.url]), encoding="utf-8")
+
+                runner = MockRunner({1: "COMMANDS:\nwait"}, delay_s=0.18)
+                swapper = asyncio.create_task(_swap_later())
+                try:
+                    return await runner.run(
+                        {"logprobs": True},
+                        extra_info={"spec": "place_cube_on_plate", "seed": 1, "max_turns": 1},
+                    )
+                finally:
+                    await swapper
+
+            env = {
+                "ROMA_SIM_URLS_FILE": str(urls_file),
+                "ROMA_SIM_CAPACITY_WAIT": "10",
+                "ROMA_SIM_KEEPALIVE": "0.04",
+            }
+            with patch.dict(os.environ, env):
+                rows = asyncio.run(_run_with_hot_swap())
+
+            self.assertEqual(len(rows), 1)
+            self.assertGreaterEqual(len(keepalive_hits), 1)
+            self.assertEqual(self.manager.active_count(), 0)
+
+            # Non-retryable 400 fails immediately instead of waiting for capacity_wait_s.
+            runner_bad = MockRunner({1: "COMMANDS:\nwait"})
+            with patch.dict(os.environ, {"ROMA_SIM_URLS_FILE": str(urls_file), "ROMA_SIM_CAPACITY_WAIT": "30"}):
+                with self.assertRaises(SimulatorHTTPError) as ctx:
+                    asyncio.run(
+                        runner_bad.run(
+                            {"logprobs": True},
+                            extra_info={"spec": "nonexistent_spec", "seed": 1, "max_turns": 1},
+                        )
+                    )
+            self.assertEqual(ctx.exception.status, 400)
 
 
 if __name__ == "__main__":

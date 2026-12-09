@@ -1,3 +1,4 @@
+import importlib.util
 import io
 import json
 import sys
@@ -29,7 +30,21 @@ from roma.sim.libero_pro.protocol import (
     validate_libero_reply,
 )
 from roma.sim.libero_pro.server import LiberoProServerPool, make_handler, parse_variant
-from scripts import prepare_libero_pro_tasks, summarize_libero_pro
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _load_repo_script(module_name: str):
+    path = REPO_ROOT / "scripts" / f"{module_name}.py"
+    spec = importlib.util.spec_from_file_location(f"roma_scripts_{module_name}", path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+prepare_libero_pro_tasks = _load_repo_script("prepare_libero_pro_tasks")
+summarize_libero_pro = _load_repo_script("summarize_libero_pro")
 
 
 class FakeLiberoWorld:

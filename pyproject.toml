@@ -19,6 +19,7 @@ dev = ["numpy>=1.26", "Pillow>=10.0", "pyarrow>=15.0", "pytest>=8.0"]
 [project.scripts]
 roma-infer = "roma.deploy.client:main"
 roma-eval = "roma.deploy.runner:main"
+roma-sim-pool = "roma.sim.pool:main"
 roma-libero-pro-server = "roma.sim.libero_pro.server:main"
 roma-robolab-eval = "roma.sim.robolab.worker:main"
 

@@ -2,7 +2,7 @@
 
 `tabletop_sim.py` is a lightweight, self-contained 3D kinematic tabletop HTTP server implementing the complete [RoMA simulator contract](../../docs/simulator.md):
 
-- Concurrent episode handling over `GET /health`, `POST /reset`, `POST /step`, and `POST /close`
+- Concurrent episode handling over `GET /health`, `POST /reset`, `POST /step`, `POST /keepalive`, and `POST /close` (with optional `--max-episodes` capacity limit returning `HTTP 429`)
 - Calibrated 384×384 pinhole `front` and moving `wrist` JPEG views
 - Full parsing and execution of all eight primitive commands (up to 4 per turn), workspace limit feedback with `SKIPPED` propagation, persistent `NOTES`, and binary terminal `check()`
 

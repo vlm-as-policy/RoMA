@@ -41,13 +41,28 @@ python3 scripts/prepare_rl_data.py /data/rl_train.jsonl /data/rl_train.parquet
 python3 scripts/prepare_rl_data.py /data/rl_val.jsonl /data/rl_val.parquet
 ```
 
-Start your Ray cluster and launch once on the Ray head:
+Start a CPU-isolated simulator pool (local colocated CPUs or across your Ray cluster) that atomically maintains `sim_urls.json`:
+
+```bash
+# Option A: Local / colocated CPU pool (e.g. pin simulator workers to cores 0-95 with GPUs hidden)
+MODE=local NUM_SERVERS=4 CPU_CORES=0-95 URLS_FILE=/shared/sim_urls.json \
+  SIM_CMD="roma-libero-pro-server --host {host} --port {port} --workers 12 --episodes-per-worker 3" \
+  CPU_RENDER=1 \
+  bash examples/models/qwen3_8_27b_roma/train/start_sim_pool.sh
+
+# Option B: Multi-node Ray CPU pool (start Ray nodes with `--resources='{"sim_cpu": 1}'`)
+MODE=ray RESOURCE=sim_cpu CPUS_PER_SERVER=16 CPU_RENDER=1 URLS_FILE=/shared/sim_urls.json \
+  SIM_CMD="roma-libero-pro-server --host {host} --port {port} --workers 16 --episodes-per-worker 3" \
+  bash examples/models/qwen3_8_27b_roma/train/start_sim_pool.sh
+```
+
+Then launch GRPO on the Ray head, pointing to either `ROMA_SIM_URLS_FILE` (hot-reloaded on every `/reset`) or comma-separated `ROMA_SIM_URL`:
 
 ```bash
 MODEL=/runs/roma-sft/checkpoint-final \
   TRAIN_DATA=/data/rl_train.parquet \
   VAL_DATA=/data/rl_val.parquet \
-  ROMA_SIM_URL=http://<sim-host>:8080 \
+  ROMA_SIM_URLS_FILE=/shared/sim_urls.json \
   OUTPUT=/runs/roma-grpo \
   NNODES=20 NPROC_PER_NODE=8 \
   bash examples/models/qwen3_8_27b_roma/train/run_rl.sh
@@ -55,6 +70,8 @@ MODEL=/runs/roma-sft/checkpoint-final \
 
 | RL Setting | Default | Meaning |
 | --- | --- | --- |
+| `ROMA_SIM_URL` / `ROMA_SIM_URLS_FILE` | — | Single/comma-separated URLs or hot-reloaded JSON/text URL list for consistent-hash affinity routing, 429 backoff, and failover |
+| `ROMA_SIM_AFFINITY` / `ROMA_SIM_KEEPALIVE` | `spec` / `60` | Affinity key (`spec`, `spec_seed`, `random`) and background `/keepalive` heartbeat interval (seconds) |
 | `TARGET_GROUPS` + `OVERSAMPLE_GROUPS` | `128` + `48` (`176`) | Groups sampled per wave (`176 × 16 = 2,816` rollouts/step) |
 | `FILTER_ZERO_VAR` | `True` | Drop all-0 / all-1 zero-variance groups and keep up to `TARGET_GROUPS` signal groups |
 | `ROLLOUT_N` | `16` | Closed-loop rollouts sampled per task group |

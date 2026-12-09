@@ -16,8 +16,24 @@ from uuid import uuid4
 
 from roma.protocol.prompt import build_verl_messages
 from roma.sim.http_client import SimulatorClient
+from roma.sim.pool import (
+    DEFAULT_KEEPALIVE_S,
+    SimulatorPoolClient,
+    async_keepalive_lease,
+)
 
 _FALLBACK_EOS_TOKENS = ("<|im_end|>", "<|endoftext|>")
+
+
+def _resolve_affinity_key(spec: str, seed: int, mode: str) -> str | None:
+    normalized = mode.strip().lower()
+    if normalized in ("", "spec"):
+        return spec
+    if normalized == "spec_seed":
+        return f"{spec}|{seed}"
+    if normalized in ("none", "random"):
+        return None
+    raise ValueError(f"Unsupported ROMA_SIM_AFFINITY={mode!r} (expected 'spec', 'spec_seed', or 'random')")
 
 
 def strip_trailing_eos(text: str, eos_token: str | None = None) -> str:
@@ -43,23 +59,26 @@ class EpisodeRunner:
     """Mixin implementing RoMA's single-turn-prompt multi-turn RL rollout."""
 
     async def run(self, sampling_params: dict[str, Any], **kwargs: Any) -> list[dict[str, Any]]:
-        sim_url = os.environ["ROMA_SIM_URL"].rstrip("/")
-        timeout = float(os.environ.get("ROMA_SIM_TIMEOUT", "300"))
+        pool = SimulatorPoolClient.from_env()
+        keepalive_s = float(os.environ.get("ROMA_SIM_KEEPALIVE", str(DEFAULT_KEEPALIVE_S)))
+        affinity_mode = os.environ.get("ROMA_SIM_AFFINITY", "spec")
         info = kwargs["extra_info"]
+        spec = str(info["spec"])
+        seed = int(info["seed"])
         limit = int(info["max_turns"])
         if limit < 1:
             raise ValueError("max_turns must be positive")
 
-        client = SimulatorClient(sim_url, timeout=timeout)
-        obs = await asyncio.to_thread(
-            client.reset,
-            spec=str(info["spec"]),
-            seed=int(info["seed"]),
+        client, obs = await pool.async_reset(
+            spec=spec,
+            seed=seed,
             max_turns=limit,
+            affinity_key=_resolve_affinity_key(spec, seed, affinity_mode),
         )
         episode_id = obs["episode_id"]
         try:
-            return await self.play(client, episode_id, obs, limit, sampling_params)
+            async with async_keepalive_lease(client, episode_id, interval_s=keepalive_s):
+                return await self.play(client, episode_id, obs, limit, sampling_params)
         finally:
             try:
                 await asyncio.to_thread(client.close, episode_id=episode_id)

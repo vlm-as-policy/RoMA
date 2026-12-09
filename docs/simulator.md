@@ -73,6 +73,17 @@ During GRPO RL (`roma/rl/episode.py` and `roma/rl/turn_batch.py`):
 - Terminal binary reward (`0` or `1`) is evaluated once per episode, group-normalized once per episode via upstream GRPO, and broadcast to all generated turns of that episode.
 - Validation reports one outcome per episode. Training metrics log `roma/episode_success_rate`, `roma/episode_success_rate_all`, `roma/episode_count`, `roma/turn_count`, `roma/groups_total`, `roma/groups_with_signal`, and `roma/groups_selected`.
 
+## Multi-Node CPU Simulator Pool Scheduling (RL)
+
+During closed-loop GRPO RL (`roma/rl/episode.py`), `SimulatorLoop` routes each episode through `SimulatorPoolClient` (`roma/sim/pool.py`):
+
+- **Multi-server routing & hot reload**: Point `ROMA_SIM_URL` to a single URL or comma-separated list (`http://node1:8080,http://node2:8080`), or set `ROMA_SIM_URLS_FILE=/shared/sim_urls.json` (re-read on every `/reset` so servers can be added or replaced without restarting training).
+- **Consistent-hash affinity**: Episodes hash `ROMA_SIM_AFFINITY` (default `spec`) onto the server ring so rollouts in the same GRPO prompt group reuse compiled scenes and asset caches on the same node.
+- **Backpressure, failover & keepalive**: On `HTTP 429` capacity limits, transient `5xx` / restarted-worker errors, or unreachable nodes, `async_reset` automatically fails over to the next server and backs off non-blockingly on the asyncio event loop (`ROMA_SIM_CAPACITY_WAIT`, default `600` s). Active episodes refresh idle TTLs via background `POST /keepalive` (`ROMA_SIM_KEEPALIVE`, default `60` s).
+- **CPU-isolated pool supervision (`roma-sim-pool`)**:
+  - **Local / colocated CPU mode (`--mode local`)**: Launches `N` CPU-isolated HTTP simulator server replicas (`CUDA_VISIBLE_DEVICES=""`, single-threaded BLAS/OpenMP, optional Linux `taskset -c` core pinning via `--cpu-cores`, optional OSMesa/llvmpipe via `--cpu-render`), restarts crashed servers, and atomically maintains `sim_urls.json`.
+  - **Ray cluster CPU mode (`--mode ray`)**: Schedules CPU simulator server actors across a Ray cluster using custom resources (e.g., `--resource sim_cpu` with `ray start --resources='{"sim_cpu": 1}'`) or `--cpus-per-server`, automatically restarting failed actors/subprocesses and refreshing `sim_urls.json` — while keeping physics engines isolated behind the RoMA HTTP boundary and preserving stateful `O(T)` simulation.
+
 ## Reference & Benchmark Simulators
 
 Start the lightweight CPU reference simulator to test the full protocol locally:
@@ -81,4 +92,4 @@ Start the lightweight CPU reference simulator to test the full protocol locally:
 python3 examples/simulators/tabletop_sim.py --host 127.0.0.1 --port 8080
 ```
 
-See [`examples/simulators/README.md`](../examples/simulators/README.md) for supported specs and usage. For the full zero-shot MuJoCo benchmark simulator (`roma-libero-pro-server`), see [`examples/eval/libero_pro/README.md`](../examples/eval/libero_pro/README.md).
+See [`examples/simulators/README.md`](../examples/simulators/README.md) for supported specs and usage, [`examples/models/qwen3_8_27b_roma/train/README.md`](../examples/models/qwen3_8_27b_roma/train/README.md) for local and Ray CPU simulator pool recipes, and [`examples/eval/libero_pro/README.md`](../examples/eval/libero_pro/README.md) for the multi-worker MuJoCo benchmark server (`roma-libero-pro-server`).

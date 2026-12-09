@@ -8,8 +8,9 @@
 #
 # Example (single node or Ray head):
 #   MODEL=/models/roma-sft TRAIN_DATA=/data/train.parquet VAL_DATA=/data/val.parquet \
-#     ROMA_SIM_URL=http://simulator:8080 OUTPUT=/runs/roma-grpo \
+#     ROMA_SIM_URLS_FILE=/shared/sim_urls.json OUTPUT=/runs/roma-grpo \
 #     bash examples/models/qwen3_8_27b_roma/train/run_rl.sh
+#   (or set ROMA_SIM_URL=http://sim1:8080,http://sim2:8080 for one or more static endpoints)
 set -euo pipefail
 
 RECIPE_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -20,8 +21,18 @@ VERL_SRC=${VERL_CHECKOUT_DIR:-$ROOT/3rdparty/verl/src}
 MODEL=${MODEL:?Set MODEL to the SFT checkpoint directory}
 TRAIN_DATA=${TRAIN_DATA:?Set TRAIN_DATA to the training Parquet path}
 VAL_DATA=${VAL_DATA:?Set VAL_DATA to the validation Parquet path}
-ROMA_SIM_URL=${ROMA_SIM_URL:?Set ROMA_SIM_URL to the simulator base URL}
+ROMA_SIM_URL=${ROMA_SIM_URL:-}
+ROMA_SIM_URLS_FILE=${ROMA_SIM_URLS_FILE:-}
+ROMA_SIM_TIMEOUT=${ROMA_SIM_TIMEOUT:-300}
+ROMA_SIM_CAPACITY_WAIT=${ROMA_SIM_CAPACITY_WAIT:-600}
+ROMA_SIM_KEEPALIVE=${ROMA_SIM_KEEPALIVE:-60}
+ROMA_SIM_AFFINITY=${ROMA_SIM_AFFINITY:-spec}
 OUTPUT=${OUTPUT:?Set OUTPUT to the run/checkpoint directory}
+
+if [ -z "$ROMA_SIM_URL" ] && [ -z "$ROMA_SIM_URLS_FILE" ]; then
+  echo "Set ROMA_SIM_URL (single or comma-separated URLs) or ROMA_SIM_URLS_FILE (JSON/text URL list)" >&2
+  exit 2
+fi
 
 NNODES=${NNODES:-1}
 NPROC_PER_NODE=${NPROC_PER_NODE:-8}
@@ -95,6 +106,19 @@ if [ -n "$REASONING_EFFORT" ]; then
   EXTRA_TEMPLATE_ARGS+=("+data.apply_chat_template_kwargs.reasoning_effort=$REASONING_EFFORT")
 fi
 
+SIM_ENV_ARGS=(
+  "+ray_kwargs.ray_init.runtime_env.env_vars.ROMA_SIM_TIMEOUT=\"$ROMA_SIM_TIMEOUT\""
+  "+ray_kwargs.ray_init.runtime_env.env_vars.ROMA_SIM_CAPACITY_WAIT=\"$ROMA_SIM_CAPACITY_WAIT\""
+  "+ray_kwargs.ray_init.runtime_env.env_vars.ROMA_SIM_KEEPALIVE=\"$ROMA_SIM_KEEPALIVE\""
+  "+ray_kwargs.ray_init.runtime_env.env_vars.ROMA_SIM_AFFINITY=\"$ROMA_SIM_AFFINITY\""
+)
+if [ -n "$ROMA_SIM_URL" ]; then
+  SIM_ENV_ARGS+=("+ray_kwargs.ray_init.runtime_env.env_vars.ROMA_SIM_URL=\"$ROMA_SIM_URL\"")
+fi
+if [ -n "$ROMA_SIM_URLS_FILE" ]; then
+  SIM_ENV_ARGS+=("+ray_kwargs.ray_init.runtime_env.env_vars.ROMA_SIM_URLS_FILE=\"$ROMA_SIM_URLS_FILE\"")
+fi
+
 exec "$PYTHON" -m verl.trainer.main_ppo \
   algorithm.adv_estimator=grpo \
   algorithm.use_kl_in_reward=False \
@@ -144,7 +168,7 @@ exec "$PYTHON" -m verl.trainer.main_ppo \
   "actor_rollout_ref.rollout.val_kwargs.n=$VAL_N" \
   actor_rollout_ref.rollout.agent.default_agent_loop=roma_simulator \
   "actor_rollout_ref.rollout.agent.agent_loop_config_path=$RECIPE_DIR/agent_loop.yaml" \
-  "+ray_kwargs.ray_init.runtime_env.env_vars.ROMA_SIM_URL=$ROMA_SIM_URL" \
+  "${SIM_ENV_ARGS[@]}" \
   "+ray_kwargs.ray_init.runtime_env.env_vars.PYTHONPATH=$ROOT:$VERL_SRC" \
   "trainer.nnodes=$NNODES" \
   "trainer.n_gpus_per_node=$NPROC_PER_NODE" \

@@ -19,6 +19,7 @@ import io
 import json
 import math
 import random
+import socket
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -377,12 +378,21 @@ class TabletopEpisode:
         return obs
 
 
+class _EpisodeNotFoundError(KeyError):
+    pass
+
+
+class _CapacityFullError(RuntimeError):
+    pass
+
+
 class TabletopSimManager:
     """Thread-safe manager serving concurrent RoMA tabletop episodes."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, max_episodes: int = 0) -> None:
         self._episodes: dict[str, TabletopEpisode] = {}
         self._lock = Lock()
+        self.max_episodes = max(0, int(max_episodes))
 
     def active_count(self) -> int:
         with self._lock:
@@ -414,6 +424,8 @@ class TabletopSimManager:
             target_pos=[target_x, target_y, TABLE_Z_CM],
         )
         with self._lock:
+            if self.max_episodes > 0 and len(self._episodes) >= self.max_episodes:
+                raise _CapacityFullError("Server at max_episodes capacity")
             self._episodes[ep_id] = episode
         return episode.render_observation(include_system=True)
 
@@ -423,8 +435,15 @@ class TabletopSimManager:
         with self._lock:
             episode = self._episodes.get(ep_id)
             if episode is None:
-                raise KeyError(f"Unknown episode_id: {ep_id}")
+                raise _EpisodeNotFoundError(f"Unknown episode_id: {ep_id}")
             return episode.step(reply)
+
+    def keepalive(self, body: dict[str, Any]) -> dict[str, Any]:
+        ep_id = body["episode_id"]
+        with self._lock:
+            if ep_id not in self._episodes:
+                raise _EpisodeNotFoundError(f"Unknown episode_id: {ep_id}")
+        return {"ok": True}
 
     def close(self, body: dict[str, Any]) -> dict[str, Any]:
         ep_id = body["episode_id"]
@@ -463,11 +482,19 @@ def make_handler(manager: TabletopSimManager) -> type[BaseHTTPRequestHandler]:
                     result = manager.reset(body)
                 elif self.path == "/step":
                     result = manager.step(body)
+                elif self.path == "/keepalive":
+                    result = manager.keepalive(body)
                 elif self.path == "/close":
                     result = manager.close(body)
                 else:
                     self._send_json(404, {"error": f"Unknown route: {self.path}"})
                     return
+            except _CapacityFullError as exc:
+                self._send_json(429, {"error": str(exc), "retryable": True})
+                return
+            except _EpisodeNotFoundError as exc:
+                self._send_json(404, {"error": str(exc)})
+                return
             except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
                 self._send_json(400, {"error": str(exc)})
                 return
@@ -476,14 +503,23 @@ def make_handler(manager: TabletopSimManager) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
+class _DualStackHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, server_address: tuple[str, int], handler_cls: type[BaseHTTPRequestHandler]) -> None:
+        self.address_family = socket.AF_INET6 if ":" in server_address[0] else socket.AF_INET
+        super().__init__(server_address, handler_cls)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the RoMA reference HTTP tabletop simulator.")
-    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--host", default="127.0.0.1", help="Bind address (use '::' for dual-stack/IPv6)")
     parser.add_argument("--port", type=int, default=8080)
+    parser.add_argument("--max-episodes", type=int, default=0, help="Maximum concurrent episodes (0 = unlimited)")
     parser.add_argument("--export-sample-images", type=Path, default=None, help="Write sample front/wrist JPEGs and exit")
     args = parser.parse_args()
 
-    manager = TabletopSimManager()
+    manager = TabletopSimManager(max_episodes=args.max_episodes)
     if args.export_sample_images is not None:
         obs = manager.reset({"spec": "place_cube_on_plate", "seed": 1, "max_turns": 20})
         args.export_sample_images.mkdir(parents=True, exist_ok=True)
@@ -495,8 +531,9 @@ def main() -> None:
         print(f"Wrote sample images and prompt files to {args.export_sample_images}")
         return
 
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(manager))
-    print(f"RoMA reference simulator listening on http://{args.host}:{args.port}", flush=True)
+    server = _DualStackHTTPServer((args.host, args.port), make_handler(manager))
+    host_display = f"[{args.host}]" if ":" in args.host and not args.host.startswith("[") else args.host
+    print(f"RoMA reference simulator listening on http://{host_display}:{args.port}", flush=True)
     server.serve_forever()
 
 

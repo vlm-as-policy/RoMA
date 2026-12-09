@@ -153,7 +153,7 @@ examples/
 roma/
   protocol/                             Primitive actions, reply parser, and unified prompt builder
   deploy/                               OpenAI-compatible vLLM client and concurrent episode evaluation runner
-  sim/                                  HTTP simulator client, LIBERO-Pro (MuJoCo) server, and RoboLab-120 (Isaac Sim) worker
+  sim/                                  HTTP simulator client, CPU/Ray pool supervisor, LIBERO-Pro (MuJoCo) server, and RoboLab-120 (Isaac Sim) worker
   rl/                                   veRL AgentLoop, turn-batch GRPO assembly, and group filtering
   data/                                 RL Parquet builder and SFT JSONL validator
 scripts/                                Installer, model downloader, checkpoint merger, data, LIBERO-Pro, and RoboLab CLIs
