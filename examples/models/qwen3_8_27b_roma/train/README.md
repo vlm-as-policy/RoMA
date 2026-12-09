@@ -79,7 +79,8 @@ MODEL=/runs/roma-sft/checkpoint-final \
 | `MAX_PROMPT` / `MAX_RESPONSE` | `12288` / `4096` | Per-turn prompt and response token budgets (`MAX_MODEL_LEN=16384`) |
 | `LR` / `KL_COEF` | `1e-6` / `0.001` | Actor learning rate and `low_var_kl` coefficient against frozen SFT reference |
 | `FREEZE_VISION_TOWER` | `True` | Freezes ViT encoder parameters in FSDP2 while updating aligner + LLM |
-| `TP` / `VLLM_MEM` | `2` / `0.6` | Colocated vLLM rollout tensor parallelism and memory fraction |
+| `PARAM_OFFLOAD` / `OPTIMIZER_OFFLOAD` | `True` / `True` | Offloads FSDP2 actor parameters and optimizer states to CPU between training and rollout (safe for 1×8 H100; set `PARAM_OFFLOAD=False` on large multi-node runs if desired) |
+| `TP` / `VLLM_MEM` / `ENFORCE_EAGER` | `2` / `0.6` / `True` | Colocated vLLM rollout tensor parallelism, memory fraction, and eager mode (`GDN_PREFILL_BACKEND=triton`, `DISABLE_CUSTOM_ALL_REDUCE=True` by default for Qwen3.8-27B on `vllm>=0.27.1`) |
 | `STEPS` / `SAVE_FREQ` / `TEST_FREQ` | `20` / `5` / `5` | Training steps, checkpoint interval, and validation interval |
 
 Extra arguments are forwarded to `verl.trainer.main_ppo` as Hydra overrides.

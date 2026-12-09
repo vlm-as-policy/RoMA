@@ -36,8 +36,16 @@ case "$TARGET" in
     ;;
   rl)
     bash "$ROOT/3rdparty/verl/scripts/checkout_verl.sh"
-    "$PYTHON" -m pip install -e "$ROOT/3rdparty/verl/src"
-    "$PYTHON" -m pip install --no-deps -e "$ROOT"
+    PIP_EDITABLE_FLAGS=()
+    if "$PYTHON" -c "import setuptools, wheel" >/dev/null 2>&1; then
+      PIP_EDITABLE_FLAGS+=(--no-build-isolation)
+    fi
+    if [ "${VERL_INSTALL_DEPS:-0}" = "1" ]; then
+      "$PYTHON" -m pip install ${PIP_EDITABLE_FLAGS[@]+"${PIP_EDITABLE_FLAGS[@]}"} -e "$ROOT/3rdparty/verl/src"
+    else
+      "$PYTHON" -m pip install --no-deps ${PIP_EDITABLE_FLAGS[@]+"${PIP_EDITABLE_FLAGS[@]}"} -e "$ROOT/3rdparty/verl/src"
+    fi
+    "$PYTHON" -m pip install --no-deps ${PIP_EDITABLE_FLAGS[@]+"${PIP_EDITABLE_FLAGS[@]}"} -e "$ROOT"
     ;;
   check)
     PYTHONPATH="$ROOT" "$PYTHON" -m unittest discover -s "$ROOT/tests" -v

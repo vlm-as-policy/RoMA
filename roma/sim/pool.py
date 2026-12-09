@@ -975,7 +975,11 @@ class RaySimulatorPool:
         ray = self._import_ray()
         self._ray = ray
         if not ray.is_initialized():
-            ray.init(address=self.ray_address, ignore_reinit_error=True)
+            init_kwargs: dict[str, Any] = {"address": self.ray_address, "ignore_reinit_error": True}
+            pythonpath = self.extra_env.get("PYTHONPATH") or os.environ.get("PYTHONPATH")
+            if pythonpath:
+                init_kwargs["runtime_env"] = {"env_vars": {"PYTHONPATH": pythonpath}}
+            ray.init(**init_kwargs)
 
         count = self.resolve_server_count(
             ray.cluster_resources(),

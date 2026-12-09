@@ -16,17 +16,36 @@ DISALLOWED_PATH_PATTERNS = [
 
 MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 
+EXCLUDED_DIR_NAMES = {".git", "__pycache__", ".venv", "venv", "build", "dist"}
+EXCLUDED_PREFIXES = (
+    ("3rdparty", "verl", "src"),
+)
+
+
+def _is_excluded(path: Path) -> bool:
+    rel_parts = path.relative_to(REPO_ROOT).parts
+    if any(part in EXCLUDED_DIR_NAMES or part.endswith(".egg-info") for part in rel_parts):
+        return True
+    for prefix in EXCLUDED_PREFIXES:
+        if rel_parts[: len(prefix)] == prefix:
+            return True
+    return False
+
+
+def _iter_repo_files(pattern: str = "*") -> list[Path]:
+    return [p for p in sorted(REPO_ROOT.rglob(pattern)) if p.is_file() and not _is_excluded(p)]
+
 
 class RepoHygieneTests(unittest.TestCase):
     def test_all_shell_scripts_pass_bash_syntax_check(self):
-        scripts = sorted(REPO_ROOT.rglob("*.sh"))
+        scripts = _iter_repo_files("*.sh")
         self.assertGreaterEqual(len(scripts), 8)
         for script in scripts:
             proc = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True)
             self.assertEqual(proc.returncode, 0, msg=f"bash -n failed for {script}:\n{proc.stderr}")
 
     def test_all_python_files_compile(self):
-        py_files = sorted(REPO_ROOT.rglob("*.py"))
+        py_files = _iter_repo_files("*.py")
         self.assertGreaterEqual(len(py_files), 15)
         for py_file in py_files:
             py_compile.compile(str(py_file), doraise=True)
@@ -35,17 +54,20 @@ class RepoHygieneTests(unittest.TestCase):
         upstream = (REPO_ROOT / "3rdparty" / "verl" / "UPSTREAM").read_text(encoding="utf-8")
         self.assertIn("VERL_TAG=v0.8.0", upstream)
         patches = sorted((REPO_ROOT / "3rdparty" / "verl" / "patches").glob("*.patch"))
-        self.assertEqual(len(patches), 3)
+        self.assertEqual(len(patches), 5)
         for patch in patches:
             text = patch.read_text(encoding="utf-8")
             self.assertIn("diff --git ", text, msg=f"Invalid unified diff: {patch}")
 
+    def test_hygiene_excludes_checked_out_third_party_verl(self):
+        self.assertTrue(_is_excluded(REPO_ROOT / "3rdparty" / "verl" / "src" / "examples" / "foo.sh"))
+        self.assertFalse(_is_excluded(REPO_ROOT / "3rdparty" / "verl" / "scripts" / "checkout_verl.sh"))
+        self.assertFalse(_is_excluded(REPO_ROOT / "3rdparty" / "verl" / "patches" / "0001-agent-loop-multi-turn-episode-outputs.patch"))
+
     def test_no_machine_specific_paths(self):
         compiled = [re.compile(pat, re.IGNORECASE) for pat in DISALLOWED_PATH_PATTERNS]
         text_exts = {".py", ".sh", ".md", ".yaml", ".yml", ".toml", ".jsonl", ".patch", ".txt", ".csv"}
-        for path in sorted(REPO_ROOT.rglob("*")):
-            if not path.is_file():
-                continue
+        for path in _iter_repo_files("*"):
             if path == Path(__file__).resolve():
                 continue
             if path.suffix not in text_exts and path.name not in ("UPSTREAM", "LICENSE", "NOTICE", ".gitignore"):
@@ -61,7 +83,7 @@ class RepoHygieneTests(unittest.TestCase):
                 )
 
     def test_markdown_relative_links_resolve(self):
-        for md in sorted(REPO_ROOT.rglob("*.md")):
+        for md in _iter_repo_files("*.md"):
             text = md.read_text(encoding="utf-8")
             for target in MD_LINK_RE.findall(text):
                 if target.startswith(("http://", "https://", "mailto:", "#")):

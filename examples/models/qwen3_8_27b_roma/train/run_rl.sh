@@ -53,6 +53,9 @@ MAX_MODEL_LEN=${MAX_MODEL_LEN:-16384}
 MAX_NUM_BATCHED_TOKENS=${MAX_NUM_BATCHED_TOKENS:-16384}
 LIMIT_IMAGES=${LIMIT_IMAGES:-4}
 VLLM_MEM=${VLLM_MEM:-0.6}
+ENFORCE_EAGER=${ENFORCE_EAGER:-True}
+GDN_PREFILL_BACKEND=${GDN_PREFILL_BACKEND:-triton}
+DISABLE_CUSTOM_ALL_REDUCE=${DISABLE_CUSTOM_ALL_REDUCE:-True}
 TEMPERATURE=${TEMPERATURE:-1.0}
 REASONING_EFFORT=${REASONING_EFFORT:-}
 
@@ -64,7 +67,7 @@ KL_COEF=${KL_COEF:-0.001}
 FSDP_STRATEGY=${FSDP_STRATEGY:-fsdp2}
 FSDP_SIZE=${FSDP_SIZE:--1}
 OPTIMIZER_OFFLOAD=${OPTIMIZER_OFFLOAD:-True}
-PARAM_OFFLOAD=${PARAM_OFFLOAD:-False}
+PARAM_OFFLOAD=${PARAM_OFFLOAD:-True}
 REF_PARAM_OFFLOAD=${REF_PARAM_OFFLOAD:-True}
 FREEZE_VISION_TOWER=${FREEZE_VISION_TOWER:-True}
 USE_DYNAMIC_BSZ=${USE_DYNAMIC_BSZ:-True}
@@ -98,12 +101,24 @@ if [ "${SKIP_VERL_CHECK:-0}" != "1" ]; then
   VERL_CHECKOUT_DIR="$VERL_SRC" bash "$ROOT/3rdparty/verl/scripts/checkout_verl.sh" --check
 fi
 
+if PYTHON_BIN=$(command -v "$PYTHON" 2>/dev/null); then
+  export PATH="$(dirname "$PYTHON_BIN"):$PATH"
+fi
+
 export PYTHONPATH="$ROOT:$VERL_SRC${PYTHONPATH:+:$PYTHONPATH}"
 mkdir -p "$OUTPUT"
 
 EXTRA_TEMPLATE_ARGS=()
 if [ -n "$REASONING_EFFORT" ]; then
   EXTRA_TEMPLATE_ARGS+=("+data.apply_chat_template_kwargs.reasoning_effort=$REASONING_EFFORT")
+fi
+
+VLLM_ENGINE_ARGS=()
+if [ -n "$GDN_PREFILL_BACKEND" ]; then
+  VLLM_ENGINE_ARGS+=("+actor_rollout_ref.rollout.engine_kwargs.vllm.gdn_prefill_backend=$GDN_PREFILL_BACKEND")
+fi
+if [ "$DISABLE_CUSTOM_ALL_REDUCE" = "True" ] || [ "$DISABLE_CUSTOM_ALL_REDUCE" = "true" ]; then
+  VLLM_ENGINE_ARGS+=("+actor_rollout_ref.rollout.engine_kwargs.vllm.disable_custom_all_reduce=True")
 fi
 
 SIM_ENV_ARGS=(
@@ -161,6 +176,8 @@ exec "$PYTHON" -m verl.trainer.main_ppo \
   "actor_rollout_ref.rollout.n=$ROLLOUT_N" \
   "actor_rollout_ref.rollout.tensor_model_parallel_size=$TP" \
   "actor_rollout_ref.rollout.gpu_memory_utilization=$VLLM_MEM" \
+  "actor_rollout_ref.rollout.enforce_eager=$ENFORCE_EAGER" \
+  ${VLLM_ENGINE_ARGS[@]+"${VLLM_ENGINE_ARGS[@]}"} \
   "actor_rollout_ref.rollout.max_model_len=$MAX_MODEL_LEN" \
   "actor_rollout_ref.rollout.max_num_batched_tokens=$MAX_NUM_BATCHED_TOKENS" \
   "+actor_rollout_ref.rollout.limit_images=$LIMIT_IMAGES" \

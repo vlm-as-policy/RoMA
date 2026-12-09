@@ -269,6 +269,10 @@ class SimulatorPoolUnitTests(unittest.TestCase):
             with pool:
                 self.assertTrue(fake_ray.initialized)
                 self.assertEqual(
+                    fake_ray.init_kwargs.get("runtime_env"),
+                    {"env_vars": {"PYTHONPATH": str(REPO_ROOT)}},
+                )
+                self.assertEqual(
                     fake_ray.remote_calls[-1],
                     {
                         "num_cpus": 4.0,

@@ -54,13 +54,15 @@ In a dedicated Linux GPU environment with veRL v0.8.0's FSDP2, Ray, and vLLM dep
 bash scripts/install.sh rl
 ```
 
-This runs [`3rdparty/verl/scripts/checkout_verl.sh`](../../3rdparty/verl/scripts/checkout_verl.sh) to clone veRL `v0.8.0` (`7aed6b230776`) into `3rdparty/verl/src/`, applies the three patches in `3rdparty/verl/patches/`, and installs both `verl` and `roma` in editable mode:
+This runs [`3rdparty/verl/scripts/checkout_verl.sh`](../../3rdparty/verl/scripts/checkout_verl.sh) to clone veRL `v0.8.0` (`7aed6b230776`) into `3rdparty/verl/src/`, applies the five patches in `3rdparty/verl/patches/`, and installs both `verl` and `roma` in editable mode (preserving your existing `vllm`, `transformers`, and `numpy` versions; set `VERL_INSTALL_DEPS=1` to also install veRL's `setup.py` requirements):
 
 | Patch | Purpose |
 | --- | --- |
 | `0001-agent-loop-multi-turn-episode-outputs.patch` | Allows an `AgentLoop` to return one independent `AgentLoopOutput` per episode turn and handles non-divisible worker chunking |
 | `0002-trainer-turn-batch-grpo-and-minibatches.patch` | Enables episode-level GRPO advantages across per-turn rows, fixed `num_mini_batches` updates, and padding-clean metrics |
 | `0003-fsdp-freeze-vision-tower.patch` | Wires `actor.freeze_vision_tower=True` into `FSDPEngine` (freezing ViT while keeping the vision-language aligner and LLM trainable) |
+| `0004-vllm-optional-fused-moe-import.patch` | Keeps non-FP8 vLLM rollouts importable on `vllm>=0.27.1` where `vllm.model_executor.layers.fused_moe.layer.FusedMoE` was refactored |
+| `0005-engine-workers-empty-cache-before-rollout-resume.patch` | Flushes the CUDA caching allocator and synchronizes ranks before waking colocated vLLM rollout weights and KV cache after FSDP2 updates |
 
 To verify the patched checkout at any time (and automatically before every RL run):
 
