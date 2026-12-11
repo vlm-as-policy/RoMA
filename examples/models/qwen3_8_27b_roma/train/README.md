@@ -94,7 +94,7 @@ CONFIG_FILE=examples/models/qwen3_8_27b_roma/train/grpo_multinode_27b.env \
 | `KL_COEF` / `CLIP_RATIO_LOW,HIGH` | `0.001` / unset (`0.2`) | `0.004` / `0.20`, `0.28` | `low_var_kl` penalty against frozen SFT reference and asymmetric DAPO/GRPO clipping |
 | `LR_WARMUP_STEPS` / `LR_SCHEDULER_TYPE` | unset | `2` / `constant` (`MIN_LR_RATIO=1.0`) | Short warmup followed by constant `LR=1e-6` |
 | `GDN_PREFILL_BACKEND` / `MM_ENCODER_ATTN_BACKEND` / `HEAD_DTYPE` | `triton` / unset / unset | `triton` / `TORCH_SDPA` / `float32` | Qwen3.8-27B vLLM/FSDP numerical alignment: Gated DeltaNet (GDN) Triton prefill, PyTorch SDPA vision attention, and FP32 `lm_head` (pass `VAR=""` to disable any optional flag) |
-| `REASONING_EFFORT` | unset | `medium` | Chat-template thinking effort passed to `apply_chat_template_kwargs` |
+| `REASONING_EFFORT` | `medium` | `medium` | Chat-template thinking effort passed to `apply_chat_template_kwargs` (set `REASONING_EFFORT=""` to omit) |
 | `STEPS` / `SAVE_FREQ` / `TEST_FREQ` / `VAL_N` | `20` / `5` / `5` / `1` | `14` / `2` / `4` / `4` | Training schedule and validation rollouts per task |
 | `ROLLOUT_LOG_DIR` / `VAL_LOG_DIR` | unset | `$OUTPUT/{rollout,val}_logs` | Optional directories for per-step rollout and validation JSONL logs |
 
