@@ -463,22 +463,17 @@ def resolve_bddl_root(explicit_root: str | Path | None = None) -> Path:
 
 
 def resolve_bddl_path(spec: str, *, bddl_root: Path | None = None) -> Path:
-    """Resolve a relative ``<cell>/<task>.bddl`` or absolute ``.bddl`` spec to an existing file."""
+    """Resolve a relative ``<cell>/<task>.bddl`` or confined absolute ``.bddl`` spec within ``bddl_root``."""
     if not isinstance(spec, str) or not spec.strip():
         raise ValueError(f"spec must be a non-empty .bddl path, got {spec!r}")
     clean = spec.strip()
-    path = Path(clean)
-    if path.is_absolute():
-        if path.suffix != ".bddl" or not path.is_file():
-            raise FileNotFoundError(f"BDDL file not found: {path}")
-        return path.resolve()
-
     root = bddl_root.resolve() if bddl_root is not None else resolve_bddl_root()
-    resolved = (root / clean).resolve()
+    path = Path(clean)
+    resolved = path.resolve() if path.is_absolute() else (root / clean).resolve()
     try:
         resolved.relative_to(root)
     except ValueError as exc:
-        raise ValueError(f"Relative BDDL spec escapes bddl_root: {spec!r}") from exc
+        raise ValueError(f"BDDL spec escapes bddl_root: {spec!r}") from exc
     if resolved.suffix != ".bddl" or not resolved.is_file():
         raise FileNotFoundError(f"BDDL file not found under {root}: {clean}")
     return resolved

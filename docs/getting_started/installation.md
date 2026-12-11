@@ -72,7 +72,19 @@ bash 3rdparty/verl/scripts/checkout_verl.sh --check
 
 Install the same `RoMA` tree and patched `veRL` checkout on every node of your Ray cluster.
 
-## 5. LIBERO-Pro Evaluation Environment (MuJoCo)
+## 5. SAPIEN Environments (`roma-envs`, CPU)
+
+In a dedicated Linux x86_64 Python 3.10–3.12 CPU environment (with Mesa `lavapipe` Vulkan drivers installed via `apt-get install mesa-vulkan-drivers` or `conda install -c conda-forge mesalib`):
+
+```bash
+pip install "sapien==3.0.0b1" "mplib==0.2.1" "numpy>=1.26,<2" scipy Pillow huggingface_hub
+pip install -e .
+bash examples/envs/sapien/download_envs.sh ./data/roma-envs ./data/roma-envs/assets_unpacked
+```
+
+See [SAPIEN Environments (`roma-envs`)](../../examples/envs/sapien/README.md) for verification, multi-worker serving (`roma-sapien-server`), evaluation, and GRPO RL usage.
+
+## 6. LIBERO-Pro Evaluation Environment (MuJoCo)
 
 In a dedicated Python 3.10–3.11 environment (isolated from vLLM so `numpy<2` and `robosuite==1.4.1` stay clean):
 
@@ -82,7 +94,7 @@ bash examples/eval/libero_pro/install_libero_pro.sh
 
 See [LIBERO-Pro Evaluation](../../examples/eval/libero_pro/README.md) for OSMesa/EGL setup, multi-worker serving, and 3,000-rollout reproduction.
 
-## 6. RoboLab-120 Evaluation Environment (Isaac Sim)
+## 7. RoboLab-120 Evaluation Environment (Isaac Sim)
 
 On a Linux x86_64 GPU machine with NVIDIA Vulkan/EGL drivers, `git-lfs`, and `uv`:
 
@@ -95,6 +107,7 @@ See [RoboLab-120 Evaluation](../../examples/eval/robolab/README.md) for upstream
 ## Next Steps
 
 - [Quick Start](quickstart.md)
+- [SAPIEN Environments (`roma-envs`)](../../examples/envs/sapien/README.md)
 - [LIBERO-Pro Evaluation](../../examples/eval/libero_pro/README.md)
 - [RoboLab-120 Evaluation](../../examples/eval/robolab/README.md)
 - [Simulator Contract](../simulator.md)

@@ -42,7 +42,7 @@ SIM_URL=http://127.0.0.1:8080 \
   bash examples/models/qwen3_8_27b_roma/deploy/run_client.sh
 ```
 
-See [Deploying RoMA-27B](../../examples/models/qwen3_8_27b_roma/deploy/README.md) for server and decoding options (`temperature=0.3`, `top_p=1.0`, `max_tokens=4096`), [LIBERO-Pro Evaluation](../../examples/eval/libero_pro/README.md) for the 3,000-episode zero-shot MuJoCo benchmark, and [RoboLab-120 Evaluation](../../examples/eval/robolab/README.md) for the 1,200-episode zero-shot Isaac Sim benchmark.
+See [Deploying RoMA-27B](../../examples/models/qwen3_8_27b_roma/deploy/README.md) for server and decoding options (`temperature=0.3`, `top_p=1.0`, `max_tokens=4096`), [SAPIEN Environments (`roma-envs`)](../../examples/envs/sapien/README.md) for the standalone SAPIEN 3.0 simulator and verifiable environment suite, [LIBERO-Pro Evaluation](../../examples/eval/libero_pro/README.md) for the 3,000-episode zero-shot MuJoCo benchmark, and [RoboLab-120 Evaluation](../../examples/eval/robolab/README.md) for the 1,200-episode zero-shot Isaac Sim benchmark.
 
 ## 2. Stage 1: Supervised Fine-Tuning (SFT)
 
@@ -71,24 +71,25 @@ python3 scripts/prepare_rl_data.py /data/rl_train.jsonl /data/rl_train.parquet
 python3 scripts/prepare_rl_data.py /data/rl_val.jsonl /data/rl_val.parquet
 ```
 
-Start your HTTP simulator server (reachable from every Ray rollout worker), then launch GRPO on the Ray head:
+Start a supervised HTTP simulator pool via [`start_sim_pool.sh`](../../examples/models/qwen3_8_27b_roma/train/start_sim_pool.sh) (see [SAPIEN Environments](../../examples/envs/sapien/README.md) or [Training RoMA-27B](../../examples/models/qwen3_8_27b_roma/train/README.md) for `MODE=ray` setup), then launch multi-node GRPO on the Ray head with the `grpo_multinode_27b.env` preset:
 
 ```bash
-MODEL=/runs/roma-sft/checkpoint-final \
-  TRAIN_DATA=/data/rl_train.parquet \
-  VAL_DATA=/data/rl_val.parquet \
-  ROMA_SIM_URL=http://<sim-host>:8080 \
-  OUTPUT=/runs/roma-grpo \
-  NNODES=20 NPROC_PER_NODE=8 \
+CONFIG_FILE=examples/models/qwen3_8_27b_roma/train/grpo_multinode_27b.env \
+  MODEL=/runs/roma-sft/checkpoint-final \
+  TRAIN_DATA=/shared/rl_train.parquet \
+  VAL_DATA=/shared/rl_val.parquet \
+  ROMA_SIM_URLS_FILE=/shared/sim_urls.json \
+  OUTPUT=/shared/runs/roma-grpo \
+  NNODES=8 NPROC_PER_NODE=8 \
   bash examples/models/qwen3_8_27b_roma/train/run_rl.sh
 ```
 
-For a single-node 8-GPU wiring check against the reference tabletop simulator, reduce batch and rollout sizes via environment variables:
+For a single-node 8-GPU wiring check against the reference tabletop simulator (omitting `grpo_multinode_27b.env`; you can use `MODEL=h-siyuan/RoMA-27B` directly without running SFT first), reduce batch and rollout sizes via environment variables:
 
 ```bash
 python3 scripts/prepare_rl_data.py examples/data/rl_tasks_sample.jsonl /tmp/sample_tasks.parquet
 
-MODEL=/models/roma-sft \
+MODEL=h-siyuan/RoMA-27B \
   TRAIN_DATA=/tmp/sample_tasks.parquet \
   VAL_DATA=/tmp/sample_tasks.parquet \
   ROMA_SIM_URL=http://127.0.0.1:8080 \

@@ -1,6 +1,6 @@
 # Simulator Contract & Policy Interface
 
-RoMA decouples the VLM trainer and inference client from the physics backend through a JSON-over-HTTP contract. Any simulator (SAPIEN, MuJoCo, Isaac Sim, or a real-robot station server) that implements these four routes works out of the box with both `roma-eval` and veRL GRPO training.
+RoMA decouples the VLM trainer and inference client from the physics backend through a JSON-over-HTTP contract. Any simulator (SAPIEN, MuJoCo, Isaac Sim, or a real-robot station server) that implements these five routes works out of the box with both `roma-eval` and veRL GRPO training.
 
 ## HTTP Endpoints
 
@@ -10,13 +10,13 @@ The simulator server must support concurrent episodes and assign a unique `episo
 | --- | --- | --- |
 | `GET /health` | — | `{"status": "ok", ...}` |
 | `POST /reset` | `{"spec": "<task_id>", "seed": 1, "max_turns": 40}` | `{"episode_id": "...", "system": "...", "user_text": "...", "images": ["<b64_jpeg>", ...]}` |
-| `POST /step` | `{"episode_id": "...", "reply": "<model_reply>"}` | Continuing: `{"done": false, "user_text": "...", "images": [...]}`<br>Terminal: `{"done": true, "outcome": "success" \| "failure"}` |
-| `POST /keepalive` | `{"episode_id": "..."}` | `{}` (optional; refreshes idle TTL on multi-worker servers) |
-| `POST /close` | `{"episode_id": "..."}` | `{}` (releases episode resources) |
+| `POST /step` | `{"episode_id": "...", "reply": "<model_reply>"}` | Continuing: `{"done": false, "user_text": "...", "images": [...]}`<br>Terminal: `{"done": true, "outcome": "success" \| "<failure_reason>", "reward": 1.0 \| 0.0}` (`reward` optional; RL computes binary reward from `outcome`) |
+| `POST /keepalive` | `{"episode_id": "..."}` | `{}` or `{"ok": true}` (optional; refreshes idle TTL on multi-worker servers) |
+| `POST /close` | `{"episode_id": "..."}` | `{}` (idempotent; releases episode resources if still active) |
 
 - **Images**: Ordered list of base64-encoded JPEG strings (`front` view first, then `wrist` view). Each turn receives only the current views (no multi-turn frame stacking).
 - **Reward semantics (RL)**: Terminal `outcome == "success"` receives binary reward `1.0`. Any other terminal outcome or reaching `max_turns` without success receives `0.0`.
-- **Error semantics**: Transport or HTTP 4xx/5xx errors propagate directly to the caller so infrastructure failures are never silently mislabeled as task failures.
+- **Error semantics**: Direct single-endpoint calls propagate transport and HTTP 4xx/5xx errors directly so infrastructure failures are never silently mislabeled as task failures. When using the multi-server `SimulatorPoolClient` in RL, transient `HTTP 429`, `5xx`, or connection failures during `/reset` automatically fail over and back off before raising if retries/capacity wait are exhausted.
 
 ## Observation & Prompt Tokenization Parity
 
@@ -33,7 +33,7 @@ The system prompt describes the robot base frame, fixed front-camera calibration
 3. **Proprioception & wrist camera calibration** (`CURRENT STATE:` with fingertip position, approach and finger axes, and gripper opening; `WRIST CAMERA CALIBRATION (current pose):` with base-frame position, unit axes, focal length, principal point, and ray equation)
 4. **Persistent memory & history** (`YOUR NOTES FROM PREVIOUS TURNS`, `HISTORY OF YOUR COMMANDS AND THEIR OUTCOMES:`)
 
-Use [`roma/protocol/prompt.py`](../roma/protocol/prompt.py) (`build_system_prompt`, `format_observation_text`, `build_openai_messages`, `build_verl_messages`, `format_sft_user_content`) to keep inference, SFT, and RL tokenization identical.
+Use [`roma/protocol/prompt.py`](../roma/protocol/prompt.py) (`build_system_prompt`, `format_observation_text`, `build_openai_messages`, `build_verl_messages`, `format_sft_user_content`) to keep inference, SFT, and RL tokenization identical. Concrete formatted examples are provided in [`examples/data/sample_system.txt`](../examples/data/sample_system.txt) and [`examples/data/sample_observation.txt`](../examples/data/sample_observation.txt).
 
 ## Structured Reply & Primitive Action Space
 
@@ -41,8 +41,8 @@ Each model reply contains three sections (`roma/protocol/reply.py`):
 
 ```text
 <think>
-2D pixel grounding, calibrated ray intersection p_w = C_w + lambda * R_wc * K^-1 [u, v, 1]^T,
-and clearance checks.
+2D pixel grounding, calibrated OpenCV-frame (+x right, +y down, +z forward) ray intersection
+p_w = C_w + lambda * R_wc * K^-1 [u, v, 1]^T, and clearance checks.
 </think>
 
 NOTES:
@@ -82,7 +82,7 @@ During closed-loop GRPO RL (`roma/rl/episode.py`), `SimulatorLoop` routes each e
 - **Backpressure, failover & keepalive**: On `HTTP 429` capacity limits, transient `5xx` / restarted-worker errors, or unreachable nodes, `async_reset` automatically fails over to the next server and backs off non-blockingly on the asyncio event loop (`ROMA_SIM_CAPACITY_WAIT`, default `600` s). Active episodes refresh idle TTLs via background `POST /keepalive` (`ROMA_SIM_KEEPALIVE`, default `60` s).
 - **CPU-isolated pool supervision (`roma-sim-pool`)**:
   - **Local / colocated CPU mode (`--mode local`)**: Launches `N` CPU-isolated HTTP simulator server replicas (`CUDA_VISIBLE_DEVICES=""`, single-threaded BLAS/OpenMP, optional Linux `taskset -c` core pinning via `--cpu-cores`, optional OSMesa/llvmpipe via `--cpu-render`), restarts crashed servers, and atomically maintains `sim_urls.json`.
-  - **Ray cluster CPU mode (`--mode ray`)**: Schedules CPU simulator server actors across a Ray cluster using custom resources (e.g., `--resource sim_cpu` with `ray start --resources='{"sim_cpu": 1}'`) or `--cpus-per-server`, automatically restarting failed actors/subprocesses and refreshing `sim_urls.json` — while keeping physics engines isolated behind the RoMA HTTP boundary and preserving stateful `O(T)` simulation.
+  - **Ray cluster CPU mode (`--mode ray`)**: Schedules CPU simulator server actors across a Ray cluster using custom resources (e.g., `--resource sim_cpu` with `ray start --resources='{"sim_cpu": 1}'`) or `--cpus-per-server`, automatically restarting failed actors/subprocesses and refreshing `sim_urls.json` — while keeping physics engines isolated behind the RoMA HTTP boundary and preserving stateful `O(T)` simulation (each turn steps the live episode once rather than replaying all prior turns).
 
 ## Reference & Benchmark Simulators
 
@@ -92,4 +92,4 @@ Start the lightweight CPU reference simulator to test the full protocol locally:
 python3 examples/simulators/tabletop_sim.py --host 127.0.0.1 --port 8080
 ```
 
-See [`examples/simulators/README.md`](../examples/simulators/README.md) for supported specs and usage, [`examples/models/qwen3_8_27b_roma/train/README.md`](../examples/models/qwen3_8_27b_roma/train/README.md) for local and Ray CPU simulator pool recipes, and [`examples/eval/libero_pro/README.md`](../examples/eval/libero_pro/README.md) for the multi-worker MuJoCo benchmark server (`roma-libero-pro-server`).
+See [`examples/simulators/README.md`](../examples/simulators/README.md) for supported specs and usage, [`examples/envs/sapien/README.md`](../examples/envs/sapien/README.md) for the standalone SAPIEN 3.0 HTTP server (`roma-sapien-server`) and `roma-envs` suite, [`examples/models/qwen3_8_27b_roma/train/README.md`](../examples/models/qwen3_8_27b_roma/train/README.md) for local and Ray CPU simulator pool recipes, and [`examples/eval/libero_pro/README.md`](../examples/eval/libero_pro/README.md) for the multi-worker MuJoCo benchmark server (`roma-libero-pro-server`).

@@ -13,7 +13,13 @@ DEFAULT_REPO=$(sed -n 's/^MODEL_REPO=//p' "$MODEL_FILE" | head -n 1)
 DEFAULT_REV=$(sed -n 's/^MODEL_REVISION=//p' "$MODEL_FILE" | head -n 1)
 
 MODEL_REPO=${MODEL_REPO:-$DEFAULT_REPO}
-MODEL_REVISION=${MODEL_REVISION:-$DEFAULT_REV}
+if [ -z "${MODEL_REVISION+x}" ]; then
+  if [ "$MODEL_REPO" = "$DEFAULT_REPO" ]; then
+    MODEL_REVISION=$DEFAULT_REV
+  else
+    MODEL_REVISION=main
+  fi
+fi
 DEST=${DEST:?Set DEST to the target local model directory}
 PYTHON=${PYTHON:-python3}
 

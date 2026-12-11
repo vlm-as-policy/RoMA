@@ -122,16 +122,16 @@ class SimulatorPoolUnitTests(unittest.TestCase):
 
             p_dict = Path(tmp) / "dict.json"
             p_dict.write_text(
-                json.dumps({"libero": ["http://l1:8080/"], "envgen": ["http://e1:8080", "http://e2:8080"]}),
+                json.dumps({"libero": ["http://l1:8080/"], "roma_sapien": ["http://e1:8080", "http://e2:8080"]}),
                 encoding="utf-8",
             )
             self.assertEqual(
-                load_simulator_urls(urls_file=p_dict, benchmark="envgen"),
+                load_simulator_urls(urls_file=p_dict, benchmark="roma_sapien"),
                 ["http://e1:8080", "http://e2:8080"],
             )
             self.assertEqual(
                 load_simulator_urls(urls_file=p_dict),
-                ["http://e1:8080", "http://e2:8080", "http://l1:8080"],
+                ["http://l1:8080", "http://e1:8080", "http://e2:8080"],
             )
 
             p_txt = Path(tmp) / "urls.txt"

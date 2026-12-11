@@ -55,6 +55,6 @@ SIM_URL=http://127.0.0.1:8080 \
   bash examples/models/qwen3_8_27b_roma/deploy/run_client.sh
 ```
 
-Both `SIM_URL` and `BASE_URL` accept comma-separated URL lists for load-balanced multi-server evaluation. Set `TOP_K=-1` to disable top-k truncation on vLLM servers, `PROMPT_VARIANT` to forward an explicit simulator prompt variant, and `ROMA_API_KEY` if your server requires bearer authentication.
+Both `SIM_URL` and `BASE_URL` accept comma-separated URL lists for load-balanced multi-server evaluation. `TOP_K` defaults to `-1` (disabling top-k truncation on vLLM servers; pass `TOP_K=""` to omit the `top_k` field on non-vLLM servers), `PROMPT_VARIANT` forwards an explicit simulator prompt variant, and `ROMA_API_KEY` enables bearer authentication if required.
 
 For the full 3,000-episode zero-shot LIBERO-Pro MuJoCo benchmark, see [`examples/eval/libero_pro/README.md`](../../../eval/libero_pro/README.md).

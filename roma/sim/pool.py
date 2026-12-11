@@ -242,7 +242,15 @@ class SimulatorPoolClient:
         while True:
             last_exc: Exception | None = None
             retryable_seen = False
-            candidates = ordered_urls_for_affinity(self.current_urls(), affinity_key)
+            try:
+                candidates = ordered_urls_for_affinity(self.current_urls(), affinity_key)
+            except (OSError, ValueError) as exc:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.0:
+                    raise
+                last_exc = exc
+                candidates = []
+                retryable_seen = True
             for url in candidates:
                 client = SimulatorClient(url, timeout=self.timeout)
                 try:
@@ -551,11 +559,13 @@ class ManagedSimServer:
             port = int(self.config.port) if int(self.config.port) > 0 else find_free_port(self.config.bind_host)
             cmd = render_sim_command(self.config.cmd_template, host=self.config.bind_host, port=port)
             cmd = build_pinned_command(cmd, cpu_cores=self.config.cpu_cores)
+            extra = dict(self.config.extra_env or {})
+            extra.setdefault("ROMA_SIM_PARENT_PID", str(os.getpid()))
             env = build_cpu_sim_env(
                 cpu_render=self.config.cpu_render,
                 threads_per_worker=self.config.threads_per_worker,
                 hide_gpus=self.config.hide_gpus,
-                extra_env=self.config.extra_env,
+                extra_env=extra,
             )
 
             stdout_target: Any = subprocess.DEVNULL
@@ -782,6 +792,9 @@ class LocalSimulatorPool:
                 logger.warning("Simulator %s unhealthy; restarting...", srv.name)
                 try:
                     srv.restart()
+                    if self._stop_event.is_set():
+                        srv.stop()
+                        return
                     self._healthy[idx] = True
                     self._fail_counts[idx] = 0
                     self._sync_urls_file()
@@ -852,12 +865,19 @@ class _RaySimServerActorImpl:
         )
         self._server = ManagedSimServer(cfg, name=f"ray_sim_{index:02d}")
         self._url = self._server.start()
+        self._health_failures = 0
+        self._max_health_failures = 3
 
     def url(self) -> str:
         return self._url
 
     def ensure_healthy(self) -> str:
-        if not self._server.check_health():
+        if self._server.check_health():
+            self._health_failures = 0
+            return self._url
+        self._health_failures += 1
+        if self._health_failures >= self._max_health_failures:
+            self._health_failures = 0
             self._url = self._server.restart()
         return self._url
 

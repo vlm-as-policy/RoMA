@@ -15,14 +15,23 @@ from typing import Any
 from uuid import uuid4
 
 from roma.protocol.prompt import build_verl_messages
-from roma.sim.http_client import SimulatorClient
+from roma.sim.http_client import SimulatorClient, SimulatorHTTPError
 from roma.sim.pool import (
     DEFAULT_KEEPALIVE_S,
     SimulatorPoolClient,
     async_keepalive_lease,
+    is_retryable_reset_error,
 )
 
 _FALLBACK_EOS_TOKENS = ("<|im_end|>", "<|endoftext|>")
+
+
+def _is_retryable_episode_error(exc: Exception) -> bool:
+    if is_retryable_reset_error(exc):
+        return True
+    if isinstance(exc, SimulatorHTTPError) and exc.status == 404:
+        return True
+    return False
 
 
 def _resolve_affinity_key(spec: str, seed: int, mode: str) -> str | None:
@@ -62,6 +71,7 @@ class EpisodeRunner:
         pool = SimulatorPoolClient.from_env()
         keepalive_s = float(os.environ.get("ROMA_SIM_KEEPALIVE", str(DEFAULT_KEEPALIVE_S)))
         affinity_mode = os.environ.get("ROMA_SIM_AFFINITY", "spec")
+        max_attempts = max(1, int(os.environ.get("ROMA_SIM_EPISODE_RETRIES", "3")))
         info = kwargs["extra_info"]
         spec = str(info["spec"])
         seed = int(info["seed"])
@@ -69,21 +79,31 @@ class EpisodeRunner:
         if limit < 1:
             raise ValueError("max_turns must be positive")
 
-        client, obs = await pool.async_reset(
-            spec=spec,
-            seed=seed,
-            max_turns=limit,
-            affinity_key=_resolve_affinity_key(spec, seed, affinity_mode),
-        )
-        episode_id = obs["episode_id"]
-        try:
-            async with async_keepalive_lease(client, episode_id, interval_s=keepalive_s):
-                return await self.play(client, episode_id, obs, limit, sampling_params)
-        finally:
+        last_exc: Exception | None = None
+        for attempt in range(max_attempts):
+            client, obs = await pool.async_reset(
+                spec=spec,
+                seed=seed,
+                max_turns=limit,
+                affinity_key=_resolve_affinity_key(spec, seed, affinity_mode),
+            )
+            episode_id = obs["episode_id"]
             try:
-                await asyncio.to_thread(client.close, episode_id=episode_id)
-            except Exception:
-                pass
+                async with async_keepalive_lease(client, episode_id, interval_s=keepalive_s):
+                    return await self.play(client, episode_id, obs, limit, sampling_params)
+            except Exception as exc:
+                last_exc = exc
+                if attempt + 1 < max_attempts and _is_retryable_episode_error(exc):
+                    await asyncio.sleep(min(2.0 * (attempt + 1), 10.0))
+                    continue
+                raise
+            finally:
+                try:
+                    await asyncio.to_thread(client.close, episode_id=episode_id)
+                except Exception:
+                    pass
+        assert last_exc is not None
+        raise last_exc
 
     async def play(
         self,
@@ -97,8 +117,12 @@ class EpisodeRunner:
         system = obs["system"]
         budget = int(self.rollout_config.response_length)
         success = False
+        valid_turns = 0
+        max_loop_iters = limit + 25
 
-        for _ in range(limit):
+        for _ in range(max_loop_iters):
+            if valid_turns >= limit:
+                break
             messages = build_verl_messages(
                 obs.get("system", system),
                 obs["user_text"],
@@ -138,6 +162,9 @@ class EpisodeRunner:
             raw_reply = self.tokenizer.decode(tokens, skip_special_tokens=False)
             reply = strip_trailing_eos(raw_reply, getattr(self.tokenizer, "eos_token", None))
             obs = await asyncio.to_thread(client.step, episode_id=episode_id, reply=reply)
+            step_info = obs.get("info") if isinstance(obs.get("info"), dict) else {}
+            if step_info.get("valid", True):
+                valid_turns += 1
             if obs["done"]:
                 success = obs.get("outcome") == "success"
                 break

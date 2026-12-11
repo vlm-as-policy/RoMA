@@ -101,6 +101,9 @@ def _reset_with_capacity_wait(
                     busy_seen = True
                     last_exc = exc
                     continue
+                if len(sim_urls) > 1 and _is_retryable_sim_error(exc):
+                    last_exc = exc
+                    continue
                 raise
             except OSError as exc:
                 last_exc = exc
@@ -191,20 +194,22 @@ def run_episode(
 
     for attempt in range(attempts):
         t_start = time.monotonic()
-        sim, obs = _reset_with_capacity_wait(
-            sim_urls,
-            spec=spec,
-            seed=seed,
-            max_turns=max_turns,
-            reset_extra=reset_extra,
-            timeout=sim_timeout,
-        )
-        episode_id = obs["episode_id"]
-        system = obs["system"]
+        sim: SimulatorClient | None = None
+        episode_id: str | None = None
         turn_log: list[dict[str, Any]] = []
         llm_seconds = 0.0
 
         try:
+            sim, obs = _reset_with_capacity_wait(
+                sim_urls,
+                spec=spec,
+                seed=seed,
+                max_turns=max_turns,
+                reset_extra=reset_extra,
+                timeout=sim_timeout,
+            )
+            episode_id = obs["episode_id"]
+            system = obs["system"]
             with _keepalive_lease(sim, episode_id):
                 valid_turns = 0
                 max_loop_iters = max_turns + 25
@@ -283,10 +288,11 @@ def run_episode(
                 continue
             raise
         finally:
-            try:
-                sim.close(episode_id=episode_id)
-            except Exception:  # noqa: BLE001
-                pass
+            if sim is not None and episode_id is not None:
+                try:
+                    sim.close(episode_id=episode_id)
+                except Exception:  # noqa: BLE001
+                    pass
 
     raise RuntimeError(f"Exhausted {attempts} attempts for {spec} seed={seed}")
 

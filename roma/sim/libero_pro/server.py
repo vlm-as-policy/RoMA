@@ -19,10 +19,11 @@ import io
 import json
 import multiprocessing as mp
 import os
+import signal
 import socket
+import sys
 import threading
 import time
-import traceback
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -170,7 +171,8 @@ class EpisodeWorkerState:
                 t0 = time.monotonic()
                 spec = req["spec"]
                 seed = int(req.get("seed", 1))
-                max_turns = int(req.get("max_turns") or 40)
+                raw_max_turns = req.get("max_turns")
+                max_turns = 40 if raw_max_turns is None else int(raw_max_turns)
                 if max_turns < 1:
                     raise ValueError("max_turns must be >= 1")
                 prompt_variant = parse_variant(req.get("variant"), default_prompt=self.default_prompt)
@@ -216,10 +218,13 @@ class EpisodeWorkerState:
 
             if op == "step":
                 t0 = time.monotonic()
-                ep, _ = self._episodes[eid]
+                entry = self._episodes.get(eid)
+                if entry is None:
+                    return {"ok": False, "status": 404, "error": f"unknown episode {eid}", "retryable": True}
+                ep, _ = entry
                 reply = req.get("reply", "")
                 if not isinstance(reply, str):
-                    raise ValueError("reply must be a string")
+                    return {"ok": False, "status": 400, "error": "reply must be a string", "keep_ep": True}
                 out = self._serialize_obs(eid, ep.step(reply))
                 out["step_s"] = round(time.monotonic() - t0, 2)
                 self._log(
@@ -247,10 +252,12 @@ class EpisodeWorkerState:
         except Exception as exc:  # noqa: BLE001
             if eid in self._episodes and op in ("reset", "step"):
                 self._finish(eid, keep_world=False)
+            status = 400 if isinstance(exc, (KeyError, ValueError, FileNotFoundError)) and op == "reset" else 500
             return {
                 "ok": False,
+                "status": status,
                 "error": f"{type(exc).__name__}: {exc}",
-                "trace": traceback.format_exc()[-2000:],
+                "retryable": False,
             }
 
 
@@ -261,7 +268,9 @@ def _worker_process_main(
     default_prompt: str,
     max_rss_gb: float,
     log_dir_str: str | None,
+    parent_pid: int | None = None,
 ) -> None:
+    _bind_linux_parent_death_signal(parent_pid)
     state = EpisodeWorkerState(
         bddl_root=Path(bddl_root_str) if bddl_root_str else None,
         cache_size=cache_size,
@@ -275,6 +284,38 @@ def _worker_process_main(
         except (EOFError, OSError):
             return
         conn.send(state.handle(req))
+
+
+def _bind_linux_parent_death_signal(expected_ppid: int | None = None) -> None:
+    """Exit automatically if the supervising parent process dies unexpectedly (Linux only)."""
+    if sys.platform != "linux":
+        return
+    if expected_ppid is None:
+        raw_ppid = os.environ.get("ROMA_SIM_PARENT_PID")
+        if not raw_ppid:
+            return
+        try:
+            expected_ppid = int(raw_ppid)
+        except ValueError:
+            return
+    if expected_ppid <= 1:
+        return
+    try:
+        import ctypes
+
+        libc = ctypes.CDLL("libc.so.6")
+        PR_SET_PDEATHSIG = 1
+        libc.prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
+    except Exception:  # noqa: BLE001
+        return
+    if os.getppid() == 1:
+        sys.exit(1)
+    try:
+        os.kill(expected_ppid, 0)
+    except ProcessLookupError:
+        sys.exit(1)
+    except PermissionError:
+        pass
 
 
 class LiberoProServerPool:
@@ -303,22 +344,24 @@ class LiberoProServerPool:
         self.max_rss_gb = float(max_rss_gb)
         self.log_dir = log_dir
         self.idle_ttl_s = float(idle_ttl_s)
+        self.rpc_timeout_s = 240.0
         self._in_process_factory = in_process_factory
 
         self._lock = threading.Lock()
-        self._owner: dict[str, int] = {}
+        self._respawn_lock = threading.Lock()
+        self._owner: dict[str, dict[str, Any]] = {}
         self._seen: dict[str, float] = {}
         self._workers: list[dict[str, Any]] = []
         self._mp_ctx = None if in_process_factory is not None else mp.get_context("spawn")
         self._closed = threading.Event()
 
         for _ in range(self.workers_count):
-            self._spawn_worker()
+            self._workers.append(self._make_slot())
 
         self._reaper = threading.Thread(target=self._reap_loop, daemon=True)
         self._reaper.start()
 
-    def _spawn_worker(self, idx: int | None = None) -> None:
+    def _make_slot(self) -> dict[str, Any]:
         if self._in_process_factory is not None:
             state = EpisodeWorkerState(
                 bddl_root=self.bddl_root,
@@ -328,132 +371,239 @@ class LiberoProServerPool:
                 log_dir=self.log_dir,
                 episode_factory=self._in_process_factory,
             )
-            slot: dict[str, Any] = {"state": state, "lock": threading.Lock(), "eps": set()}
-        else:
-            assert self._mp_ctx is not None
-            parent_conn, child_conn = self._mp_ctx.Pipe()
-            proc = self._mp_ctx.Process(
-                target=_worker_process_main,
-                args=(
-                    child_conn,
-                    str(self.bddl_root) if self.bddl_root else None,
-                    self.cache_size,
-                    self.default_prompt,
-                    self.max_rss_gb,
-                    str(self.log_dir) if self.log_dir else None,
-                ),
-                daemon=True,
-            )
-            proc.start()
-            child_conn.close()
-            slot = {"conn": parent_conn, "proc": proc, "lock": threading.Lock(), "eps": set()}
+            return {"state": state, "lock": threading.Lock(), "eps": set(), "busy_since": None, "dead": False}
 
-        if idx is None:
-            self._workers.append(slot)
-        else:
-            self._workers[idx] = slot
+        assert self._mp_ctx is not None
+        parent_conn, child_conn = self._mp_ctx.Pipe()
+        proc = self._mp_ctx.Process(
+            target=_worker_process_main,
+            args=(
+                child_conn,
+                str(self.bddl_root) if self.bddl_root else None,
+                self.cache_size,
+                self.default_prompt,
+                self.max_rss_gb,
+                str(self.log_dir) if self.log_dir else None,
+                os.getpid(),
+            ),
+            daemon=True,
+        )
+        proc.start()
+        child_conn.close()
+        return {"conn": parent_conn, "proc": proc, "lock": threading.Lock(), "eps": set(), "busy_since": None, "dead": False}
 
-    def _worker_alive(self, slot: dict[str, Any]) -> bool:
+    @staticmethod
+    def _cleanup_slot(slot: dict[str, Any], *, force_kill: bool = False) -> None:
+        slot["dead"] = True
+        if "conn" in slot:
+            try:
+                slot["conn"].close()
+            except Exception:  # noqa: BLE001
+                pass
+        if "proc" in slot:
+            proc = slot["proc"]
+            try:
+                if proc.is_alive():
+                    proc.terminate()
+                    proc.join(timeout=2.0 if force_kill else 5.0)
+                    if proc.is_alive():
+                        proc.kill()
+                        proc.join(timeout=2.0)
+                else:
+                    proc.join(timeout=0.5)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _worker_alive(self, slot: dict[str, Any], now: float | None = None) -> bool:
+        if slot.get("dead"):
+            return False
         if "state" in slot:
             return True
-        return bool(slot["proc"].is_alive())
+        if not slot["proc"].is_alive():
+            return False
+        busy_since = slot.get("busy_since")
+        if busy_since is not None:
+            t = time.monotonic() if now is None else now
+            if t - busy_since > getattr(self, "rpc_timeout_s", 240.0):
+                return False
+        return True
 
-    def _call_worker(self, idx: int, req: dict[str, Any]) -> dict[str, Any]:
-        slot = self._workers[idx]
+    def _call_worker(
+        self,
+        slot: dict[str, Any],
+        req: dict[str, Any],
+        *,
+        timeout_s: float | None = None,
+    ) -> dict[str, Any]:
+        deadline_s = getattr(self, "rpc_timeout_s", 240.0) if timeout_s is None else float(timeout_s)
         with slot["lock"]:
             if "state" in slot:
                 return slot["state"].handle(req)
-            if not slot["proc"].is_alive():
+            if slot.get("dead") or not slot["proc"].is_alive():
+                slot["dead"] = True
                 return {"ok": False, "error": "worker died", "retryable": True}
+            slot["busy_since"] = time.monotonic()
             try:
                 slot["conn"].send(req)
+                if not slot["conn"].poll(deadline_s):
+                    self._cleanup_slot(slot, force_kill=True)
+                    return {"ok": False, "error": f"worker rpc timeout after {deadline_s:.1f}s", "retryable": True}
                 return slot["conn"].recv()
             except (EOFError, OSError, BrokenPipeError):
+                slot["dead"] = True
                 return {"ok": False, "error": "worker died", "retryable": True}
+            finally:
+                slot["busy_since"] = None
 
-    def _drop(self, eid: str) -> int | None:
+    def _drop(self, eid: str) -> dict[str, Any] | None:
         with self._lock:
-            idx = self._owner.pop(eid, None)
+            slot = self._owner.pop(eid, None)
             self._seen.pop(eid, None)
-            if idx is not None:
-                self._workers[idx]["eps"].discard(eid)
-        return idx
+            if slot is not None:
+                slot["eps"].discard(eid)
+        return slot
+
+    def _respawn_dead_workers(self) -> None:
+        if self._closed.is_set():
+            return
+        with self._respawn_lock:
+            if self._closed.is_set():
+                return
+            with self._lock:
+                dead_indices = [
+                    idx for idx, slot in enumerate(self._workers) if not self._worker_alive(slot)
+                ]
+            for idx in dead_indices:
+                if self._closed.is_set():
+                    return
+                new_slot = self._make_slot()
+                old_slot: dict[str, Any] | None = None
+                with self._lock:
+                    if self._closed.is_set():
+                        old_slot = new_slot
+                    else:
+                        cur = self._workers[idx]
+                        if not self._worker_alive(cur):
+                            old_slot = cur
+                            for dead_eid in list(cur["eps"]):
+                                if self._owner.get(dead_eid) is cur:
+                                    self._owner.pop(dead_eid, None)
+                                    self._seen.pop(dead_eid, None)
+                            cur["eps"].clear()
+                            self._workers[idx] = new_slot
+                        else:
+                            old_slot = new_slot
+                if old_slot is not None:
+                    self._cleanup_slot(old_slot)
 
     def _reap_loop(self) -> None:
-        while not self._closed.wait(30.0):
+        while not self._closed.wait(10.0):
             now = time.monotonic()
             with self._lock:
                 stale = [eid for eid, ts in self._seen.items() if now - ts > self.idle_ttl_s]
             for eid in stale:
-                idx = self._drop(eid)
-                if idx is not None:
-                    self._call_worker(idx, {"op": "close", "episode_id": eid})
+                slot = self._drop(eid)
+                if slot is not None and not slot.get("dead"):
+                    self._call_worker(slot, {"op": "close", "episode_id": eid}, timeout_s=10.0)
+            self._respawn_dead_workers()
 
     def health(self) -> tuple[int, dict[str, Any]]:
-        alive = sum(1 for w in self._workers if self._worker_alive(w))
+        now = time.monotonic()
         with self._lock:
+            workers_snap = list(self._workers)
             active = len(self._owner)
+        alive = sum(1 for w in workers_snap if self._worker_alive(w, now))
         code = 200 if alive else 503
         return code, {
-            "status": "ok" if alive == len(self._workers) else "degraded",
+            "status": "ok" if alive == len(workers_snap) else "degraded",
             "benchmark": "libero_pro",
             "default_prompt": self.default_prompt,
-            "workers": len(self._workers),
+            "workers": len(workers_snap),
             "alive": alive,
             "active": active,
-            "capacity": len(self._workers) * self.episodes_per_worker,
+            "capacity": len(workers_snap) * self.episodes_per_worker,
         }
 
     def reset(self, req: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        spec = req.get("spec")
+        if not isinstance(spec, str) or not spec.strip():
+            return 400, {"error": "spec must be a non-empty string", "retryable": False}
+        raw_max_turns = req.get("max_turns")
+        if raw_max_turns is not None:
+            try:
+                if isinstance(raw_max_turns, bool) or int(raw_max_turns) < 1:
+                    raise ValueError("max_turns must be >= 1")
+            except (TypeError, ValueError):
+                return 400, {"error": "max_turns must be an integer >= 1", "retryable": False}
+
+        self._respawn_dead_workers()
         with self._lock:
-            for idx, slot in enumerate(self._workers):
-                if not self._worker_alive(slot):
-                    for dead_eid in list(slot["eps"]):
-                        self._owner.pop(dead_eid, None)
-                        self._seen.pop(dead_eid, None)
-                    self._spawn_worker(idx)
-            free = [idx for idx, slot in enumerate(self._workers) if len(slot["eps"]) < self.episodes_per_worker]
+            free = [
+                slot
+                for slot in self._workers
+                if self._worker_alive(slot) and len(slot["eps"]) < self.episodes_per_worker
+            ]
             if not free:
                 return 429, {"error": "all workers full", "retryable": True}
-            idx = min(free, key=lambda i: len(self._workers[i]["eps"]))
+            slot = min(free, key=lambda s: len(s["eps"]))
             eid = uuid.uuid4().hex
-            self._owner[eid] = idx
+            self._owner[eid] = slot
             self._seen[eid] = time.monotonic()
-            self._workers[idx]["eps"].add(eid)
+            slot["eps"].add(eid)
 
-        resp = self._call_worker(idx, {**req, "op": "reset", "episode_id": eid})
+        try:
+            resp = self._call_worker(slot, {**req, "op": "reset", "episode_id": eid})
+        except Exception:
+            self._drop(eid)
+            raise
         if not resp["ok"]:
             self._drop(eid)
-            return 500, {
+            status = int(resp.get("status") or 500)
+            return status, {
                 "error": resp["error"],
                 "retryable": bool(resp.get("retryable", False)),
-                "trace": resp.get("trace"),
             }
         return 200, resp["out"]
 
     def keepalive(self, eid: str) -> tuple[int, dict[str, Any]]:
+        if not isinstance(eid, str) or not eid:
+            return 400, {"error": "episode_id must be a non-empty string", "retryable": False}
         with self._lock:
-            if eid not in self._owner:
+            slot = self._owner.get(eid)
+            if slot is None or not self._worker_alive(slot):
                 return 404, {"error": f"unknown episode {eid}", "retryable": True}
             self._seen[eid] = time.monotonic()
         return 200, {}
 
     def step_or_close(self, op: str, req: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         eid = req.get("episode_id")
+        if not isinstance(eid, str) or not eid:
+            return 400, {"error": "episode_id must be a non-empty string", "retryable": False}
+        if op == "step" and not isinstance(req.get("reply"), str):
+            return 400, {"error": "reply must be a string", "retryable": False}
+
         with self._lock:
-            idx = self._owner.get(eid) if isinstance(eid, str) else None
-            if idx is None:
+            slot = self._owner.get(eid)
+            if slot is None:
+                if op == "close":
+                    return 200, {}
                 return 404, {"error": f"unknown episode {eid}", "retryable": True}
             self._seen[eid] = time.monotonic()
 
-        resp = self._call_worker(idx, {**req, "op": op})
+        try:
+            resp = self._call_worker(slot, {**req, "op": op})
+        except Exception:
+            self._drop(eid)
+            raise
         if not resp["ok"]:
-            if resp.get("retryable") or op == "close":
+            if not resp.get("keep_ep"):
                 self._drop(eid)
-            return 500, {
+            if op == "close" and resp.get("retryable"):
+                return 200, {}
+            status = int(resp.get("status") or 500)
+            return status, {
                 "error": resp["error"],
                 "retryable": bool(resp.get("retryable", False)),
-                "trace": resp.get("trace"),
             }
         if op == "close" or resp["out"].get("done"):
             self._drop(eid)
@@ -461,29 +611,37 @@ class LiberoProServerPool:
 
     def shutdown(self) -> None:
         self._closed.set()
-        for slot in self._workers:
-            if "conn" in slot:
-                try:
-                    slot["conn"].close()
-                except Exception:  # noqa: BLE001
-                    pass
-            if "proc" in slot and slot["proc"].is_alive():
-                slot["proc"].terminate()
-                slot["proc"].join(timeout=5.0)
+        if self._reaper.is_alive():
+            self._reaper.join(timeout=2.0)
+        with self._respawn_lock:
+            with self._lock:
+                slots = list(self._workers)
+                self._owner.clear()
+                self._seen.clear()
+            for slot in slots:
+                self._cleanup_slot(slot)
 
 
 def make_handler(pool: LiberoProServerPool) -> type[BaseHTTPRequestHandler]:
     class LiberoProHTTPHandler(BaseHTTPRequestHandler):
+        def setup(self) -> None:
+            super().setup()
+            self.connection.settimeout(300.0)
+
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
-        def _send_json(self, code: int, payload: dict[str, Any]) -> None:
+        def _send_json(self, code: int, payload: dict[str, Any]) -> bool:
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            try:
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return True
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return False
 
         def do_GET(self) -> None:  # noqa: N802
             if self.path.rstrip("/") != "/health":
@@ -493,21 +651,36 @@ def make_handler(pool: LiberoProServerPool) -> type[BaseHTTPRequestHandler]:
             self._send_json(code, body)
 
         def do_POST(self) -> None:  # noqa: N802
-            length = int(self.headers.get("Content-Length") or "0")
+            if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
+                self._send_json(411, {"error": "chunked transfer encoding is not supported; send Content-Length"})
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or "0")
+            except ValueError:
+                self._send_json(400, {"error": "invalid Content-Length"})
+                return
+            if length < 0 or length > 16 * 1024 * 1024:
+                self._send_json(413 if length > 16 * 1024 * 1024 else 400, {"error": "request body size out of bounds"})
+                return
             try:
                 raw = self.rfile.read(length) if length > 0 else b"{}"
                 req = json.loads(raw.decode("utf-8"))
-            except ValueError as exc:
+            except (UnicodeDecodeError, ValueError) as exc:
                 self._send_json(400, {"error": f"bad json: {exc}"})
+                return
+            if not isinstance(req, dict):
+                self._send_json(400, {"error": "request body must be a JSON object"})
                 return
 
             path = self.path.rstrip("/")
             if path == "/reset":
                 code, body = pool.reset(req)
-                self._send_json(code, body)
+                sent = self._send_json(code, body)
+                if not sent and code == 200 and isinstance(body.get("episode_id"), str):
+                    pool.step_or_close("close", {"episode_id": body["episode_id"]})
                 return
             if path == "/keepalive":
-                code, body = pool.keepalive(str(req.get("episode_id", "")))
+                code, body = pool.keepalive(req.get("episode_id", ""))
                 self._send_json(code, body)
                 return
             if path in ("/step", "/close"):
@@ -521,13 +694,23 @@ def make_handler(pool: LiberoProServerPool) -> type[BaseHTTPRequestHandler]:
 
 class _DualStackHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 1024
 
     def __init__(self, server_address: tuple[str, int], handler_cls: type[BaseHTTPRequestHandler]) -> None:
         self.address_family = socket.AF_INET6 if ":" in server_address[0] else socket.AF_INET
         super().__init__(server_address, handler_cls)
 
+    def server_bind(self) -> None:
+        if self.address_family == socket.AF_INET6 and hasattr(socket, "IPV6_V6ONLY"):
+            try:
+                self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            except OSError:
+                pass
+        super().server_bind()
+
 
 def main() -> None:
+    _bind_linux_parent_death_signal()
     parser = argparse.ArgumentParser(description="Start the multi-worker LIBERO-Pro RoMA HTTP simulator server.")
     parser.add_argument("--host", default="127.0.0.1", help="Bind address (use '::' for dual-stack/IPv6)")
     parser.add_argument("--port", type=int, default=8080)

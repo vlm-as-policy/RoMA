@@ -66,7 +66,7 @@ class RepoHygieneTests(unittest.TestCase):
 
     def test_no_machine_specific_paths(self):
         compiled = [re.compile(pat, re.IGNORECASE) for pat in DISALLOWED_PATH_PATTERNS]
-        text_exts = {".py", ".sh", ".md", ".yaml", ".yml", ".toml", ".jsonl", ".patch", ".txt", ".csv"}
+        text_exts = {".py", ".sh", ".env", ".md", ".yaml", ".yml", ".toml", ".json", ".jsonl", ".patch", ".txt", ".csv"}
         for path in _iter_repo_files("*"):
             if path == Path(__file__).resolve():
                 continue

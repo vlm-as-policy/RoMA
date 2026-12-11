@@ -98,6 +98,7 @@ Full tables are in the [paper](https://arxiv.org/abs/2611.41797). The released p
 - [x] **SFT Training**: multi-node `ms-swift` + DeepSpeed ZeRO-3 fine-tuning recipe on `Qwen3.8-27B` ([`run_sft.sh`](examples/models/qwen3_8_27b_roma/train/run_sft.sh))
 - [x] **RL Training**: closed-loop multi-turn GRPO training on patched `veRL v0.8.0` ([`3rdparty/verl`](3rdparty/verl), [`roma/rl`](roma/rl), [`run_rl.sh`](examples/models/qwen3_8_27b_roma/train/run_rl.sh))
 - [x] **Simulator Contract**: pluggable HTTP `/reset` / `/step` / `/close` interface ([`docs/simulator.md`](docs/simulator.md)) and CPU reference simulator ([`tabletop_sim.py`](examples/simulators/tabletop_sim.py))
+- [x] **SAPIEN Environments & Server (`roma-envs`)**: standalone multi-worker SAPIEN 3.0 + `mplib` 0.2.1 HTTP simulator (`roma-sapien-server`) and curated verifiable tabletop/articulated environments across Franka and PiPER + Pika ([`h-siyuan/roma-envs`](https://huggingface.co/datasets/h-siyuan/roma-envs), initial release: 100 environments; [`examples/envs/sapien/`](examples/envs/sapien/README.md))
 - [x] **LIBERO-Pro Evaluation**: multi-worker MuJoCo HTTP simulator, 6-cell / 3,000-episode manifest generator, and concurrent resumable evaluator ([`examples/eval/libero_pro/`](examples/eval/libero_pro/README.md))
 - [x] **RoboLab-120 Evaluation**: multi-GPU Isaac Sim worker, DROID motion controller, 120-task / 1,200-episode job scheduler, and difficulty-stratified scorer ([`examples/eval/robolab/`](examples/eval/robolab/README.md))
 
@@ -114,12 +115,14 @@ bash scripts/install.sh check
 Serve [`h-siyuan/RoMA-27B`](https://huggingface.co/h-siyuan/RoMA-27B) with vLLM (`vllm>=0.27.1`) and run closed-loop rollouts against any simulator implementing the HTTP contract:
 
 ```bash
-# Serve RoMA-27B (2x H100 TP=2; a single 80 GB GPU works with TP=1)
+# Terminal 1 (GPU env): serve RoMA-27B (2x H100 TP=2; a single 80 GB GPU works with TP=1)
 MODEL=h-siyuan/RoMA-27B TP=2 PORT=8000 \
   bash examples/models/qwen3_8_27b_roma/deploy/run_server.sh
 
-# Run closed-loop evaluation against the built-in CPU reference simulator
+# Terminal 2: start the built-in CPU reference simulator
 python3 examples/simulators/tabletop_sim.py --port 8080
+
+# Terminal 3: run closed-loop evaluation
 SIM_URL=http://127.0.0.1:8080 BASE_URL=http://127.0.0.1:8000/v1 \
   TASKS_FILE=examples/data/rl_tasks_sample.jsonl \
   bash examples/models/qwen3_8_27b_roma/deploy/run_client.sh
@@ -130,9 +133,10 @@ See the guides and recipes for full SFT, GRPO RL, and checkpoint export instruct
 - [Installation](docs/getting_started/installation.md) — client, vLLM server, SFT (`ms-swift`), and RL (`veRL v0.8.0`) setup
 - [Quick Start](docs/getting_started/quickstart.md) — inference, SFT, closed-loop GRPO RL, and FSDP checkpoint export
 - [Simulator Contract](docs/simulator.md) — HTTP endpoints, observation/calibration contract, and primitive action space
+- [SAPIEN Environments (`roma-envs`)](examples/envs/sapien/README.md) — standalone SAPIEN 3.0 HTTP server (`roma-sapien-server`) and verifiable tabletop/articulated environments (initial release: 100 environments)
 - [LIBERO-Pro Evaluation](examples/eval/libero_pro/README.md) — zero-shot 6-cell / 3,000-episode MuJoCo benchmark reproduction
 - [RoboLab-120 Evaluation](examples/eval/robolab/README.md) — zero-shot 120-task / 1,200-episode Isaac Sim benchmark reproduction
-- [Recipes](examples/README.md) — ready-to-run shell recipes for [`deploy`](examples/models/qwen3_8_27b_roma/deploy/README.md), [`eval`](examples/README.md), and [`train`](examples/models/qwen3_8_27b_roma/train/README.md)
+- [Recipes](examples/README.md) — ready-to-run shell recipes for [`deploy`](examples/models/qwen3_8_27b_roma/deploy/README.md), [`envs`](examples/envs/sapien/README.md), [`eval`](examples/README.md), and [`train`](examples/models/qwen3_8_27b_roma/train/README.md)
 
 <details>
 <summary>Repository Layout</summary>
@@ -142,18 +146,20 @@ See the guides and recipes for full SFT, GRPO RL, and checkpoint export instruct
 docs/                                   Installation, quick start, simulator contract, and README visual assets
 examples/
   data/                                 Sample SFT JSONL, RL task manifest, and 384x384 calibrated frames
+  envs/
+    sapien/                             SAPIEN environment downloader (`roma-envs`), verifier, and multi-worker HTTP launcher
   eval/
     libero_pro/                         LIBERO-Pro installer, multi-worker simulator launcher, and 3,000-ep eval recipe
     robolab/                            RoboLab-120 installer and multi-GPU Isaac Sim 1,200-ep eval recipe
   models/qwen3_8_27b_roma/
     qwen3_8_27b.sh                      Shared model and serving configuration
     deploy/                             vLLM serving and closed-loop client recipes
-    train/                              ms-swift SFT and veRL GRPO RL recipes
+    train/                              ms-swift SFT, veRL GRPO RL, and multi-node 27B preset (`grpo_multinode_27b.env`)
   simulators/                           Lightweight CPU 3D tabletop reference HTTP simulator
 roma/
   protocol/                             Primitive actions, reply parser, and unified prompt builder
   deploy/                               OpenAI-compatible vLLM client and concurrent episode evaluation runner
-  sim/                                  HTTP simulator client, CPU/Ray pool supervisor, LIBERO-Pro (MuJoCo) server, and RoboLab-120 (Isaac Sim) worker
+  sim/                                  HTTP simulator client, CPU/Ray pool supervisor, SAPIEN 3.0 (`sapien/`), LIBERO-Pro (MuJoCo), and RoboLab-120 (Isaac Sim) backends
   rl/                                   veRL AgentLoop, turn-batch GRPO assembly, and group filtering
   data/                                 RL Parquet builder and SFT JSONL validator
 scripts/                                Installer, model downloader, checkpoint merger, data, LIBERO-Pro, and RoboLab CLIs

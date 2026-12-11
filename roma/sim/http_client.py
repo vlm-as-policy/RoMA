@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 from typing import Any
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener
+
+_NO_PROXY_OPENER = build_opener(ProxyHandler({}))
 
 
 class SimulatorHTTPError(RuntimeError):
@@ -27,7 +29,7 @@ def get_json(url: str, *, headers: dict[str, str] | None = None, timeout: float 
     """Issue a JSON HTTP GET request."""
     request = Request(url, headers=headers or {}, method="GET")
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with _NO_PROXY_OPENER.open(request, timeout=timeout) as response:
             return _decode_response(response)
     except HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")
@@ -47,7 +49,7 @@ def post_json(
         req_headers.update(headers)
     request = Request(url, data=json.dumps(payload).encode("utf-8"), headers=req_headers, method="POST")
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with _NO_PROXY_OPENER.open(request, timeout=timeout) as response:
             return _decode_response(response)
     except HTTPError as exc:
         body = exc.read().decode("utf-8", errors="replace")

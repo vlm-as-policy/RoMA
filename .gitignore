@@ -10,4 +10,5 @@ dist/
 3rdparty/libero_pro/
 3rdparty/robolab/
 runs/
+data/
 *.parquet
